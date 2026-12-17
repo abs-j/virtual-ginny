@@ -1,0 +1,126 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Virtual GINNY</title>
+    <link rel="stylesheet" href="/src/client/style.css" />
+  </head>
+  <body>
+    <header class="topbar">
+      <div class="brand"><span class="logo">●</span> Virtual GINNY <small>real-time embodied social robot</small></div>
+      <div class="mode" role="radiogroup" aria-label="Processing mode">
+        <button id="mode-realtime" class="seg active" aria-pressed="true">Real-time</button>
+        <button id="mode-baseline" class="seg" aria-pressed="false">ARIS baseline</button>
+      </div>
+      <div class="controls">
+        <button id="btn-mic" class="primary">Start microphone</button>
+        <button id="btn-cam">Start camera</button>
+        <button id="btn-settings" aria-expanded="false">Settings</button>
+      </div>
+    </header>
+
+    <section id="settings" class="settings" hidden>
+      <label>Model <select id="set-model"></select></label>
+      <label><input type="checkbox" id="set-spec" checked /> Speculative LLM start</label>
+      <label><input type="checkbox" id="set-early" checked /> Early endpointing</label>
+      <label><input type="checkbox" id="set-prefetch" checked /> Memory prefetch while speaking</label>
+      <label><input type="checkbox" id="set-address" checked /> Require wake word when not engaged</label>
+      <label><input type="checkbox" id="set-headphones" /> Headphones (full-duplex, no echo guard)</label>
+      <label title="Chrome/Edge speech recognition sends audio to the browser vendor. Whisper via your server avoids that but only transcribes after you stop talking."><input type="checkbox" id="set-serverasr" /> Privacy: Whisper on server instead of browser speech service</label>
+      <label>Commit hold <input type="number" id="set-hold" value="250" min="0" max="1500" step="50" /> ms</label>
+      <label>Language <input id="set-lang" size="6" /></label>
+    </section>
+
+    <main class="layout">
+      <section class="stage-col">
+        <div class="stage">
+          <canvas id="robot" aria-label="GINNY the robot"></canvas>
+          <div class="state-chip" id="robot-state">idle</div>
+          <div class="active-chips" id="active-chips"></div>
+        </div>
+        <div class="captions">
+          <div class="cap user"><span class="who">You</span><span id="cap-user" class="partial">Say "GINNY, start dancing while I tell you about my day"…</span></div>
+          <div class="cap ginny"><span class="who">GINNY</span><span id="cap-ginny"></span></div>
+        </div>
+        <div class="simbar">
+          <input id="sim-text" placeholder="Type what you would say, then Speak (streams word by word like live ASR)" />
+          <button id="sim-say">Speak</button>
+          <select id="scenario"></select>
+          <button id="scenario-run">Run scenario</button>
+        </div>
+        <div class="status" id="status"></div>
+      </section>
+
+      <section class="dash" aria-label="Developer dashboard">
+        <div class="panel" id="p-perception">
+          <h2>Perception</h2>
+          <div class="cam"><video id="video" muted playsinline></video><canvas id="overlay"></canvas><div class="cam-off" id="cam-off">Camera off. Face recognition only runs for people who opt in.</div></div>
+          <div class="meter"><span>Mic</span><div class="bar"><div id="mic-level"></div></div><span id="vad">silent</span></div>
+          <div id="faces" class="list small"></div>
+        </div>
+
+        <div class="panel" id="p-intents">
+          <h2>Intents <small>fast pathway, per partial transcript</small></h2>
+          <div id="intents" class="list log"></div>
+        </div>
+
+        <div class="panel" id="p-actions">
+          <h2>Actions</h2>
+          <div id="actions" class="list"></div>
+          <h3>Waiting for a condition</h3>
+          <div id="conditionals" class="list small"></div>
+        </div>
+
+        <div class="panel" id="p-transcript">
+          <h2>Transcript</h2>
+          <div id="transcript" class="list log"></div>
+        </div>
+
+        <div class="panel wide" id="p-memory">
+          <h2>Social memory <small id="speaker"></small></h2>
+          <div class="memgrid">
+            <div>
+              <h3>Retrieved for this turn</h3>
+              <div id="retrieved" class="list small"></div>
+              <h3>Updates</h3>
+              <div id="mem-updates" class="list small log"></div>
+            </div>
+            <div>
+              <h3>People <button id="mem-refresh" class="mini">refresh</button> <button id="mem-wipe" class="mini danger">delete all</button></h3>
+              <div id="people" class="list small"></div>
+            </div>
+            <div>
+              <h3>Relationship graph</h3>
+              <svg id="graph" viewBox="0 0 320 240" role="img" aria-label="Relationship graph"></svg>
+            </div>
+          </div>
+        </div>
+
+        <div class="panel wide" id="p-latency">
+          <h2>Latency <small>ms relative to end of your speech; negative = before you finished</small>
+            <button id="lat-csv" class="mini">CSV</button> <button id="lat-clear" class="mini">clear</button></h2>
+          <div id="lat-summary" class="summary"></div>
+          <div class="table-wrap"><table id="lat-table"></table></div>
+        </div>
+
+        <div class="panel wide" id="p-log">
+          <h2>Event bus</h2>
+          <div id="eventlog" class="list log mono"></div>
+        </div>
+      </section>
+    </main>
+
+    <dialog id="consent">
+      <form method="dialog">
+        <h2>Remember my face</h2>
+        <p>GINNY can recognise you in later sessions. If you agree, about five numeric face descriptors (not photos) are stored on this computer's local server, linked to the name you give. You can revoke this at any time from the memory panel; your conversation memory is kept separately and can also be deleted.</p>
+        <label>Your name <input id="consent-name" required /></label>
+        <label class="check"><input type="checkbox" id="consent-ok" /> I consent to storing my face descriptors for recognition.</label>
+        <menu><button value="cancel">Cancel</button><button id="consent-go" value="ok" class="primary">Enrol</button></menu>
+      </form>
+    </dialog>
+
+    <script type="module" src="/src/client/main.ts"></script>
+  </body>
+</html>
