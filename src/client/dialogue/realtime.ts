@@ -16,7 +16,7 @@
  */
 import { bus } from '../bus';
 import { api, type Retrieval, type ToolEvent } from '../api';
-import { looksUnfinished } from '../../shared/turn';
+import { claimsFloor, looksUnfinished } from '../../shared/turn';
 import { cleanKeyframes } from '../../shared/movement';
 import { IncrementalIntentTracker, parseUtterance, ACTIONS, type ActionName, type IntentEvent } from '../../shared/intent';
 import { derive, type TurnMetrics } from '../metrics';
@@ -161,10 +161,15 @@ export class RealtimeMode {
       // real words while GINNY was talking: the user is interrupting
       this.bargePending = false;
       clearTimeout(this.bargeTimer);
-      this.interrupt('user started speaking');
-      u.metrics.interrupted = true;
+      // Clearly for her: stop. Otherwise stay paused until we know (see onFinal), so that
+      // a television or someone else's conversation does not cut her off for good.
+      if (this.ctx.typed || claimsFloor(text)) {
+        this.interrupt('user started speaking');
+        u.metrics.interrupted = true;
+      }
     } else if (this.ctx.speaker.speaking && this.ctx.echo.disabled) {
-      this.interrupt('user started speaking');
+      if (this.ctx.typed || claimsFloor(text)) this.interrupt('user started speaking');
+      else this.ctx.speaker.pause();
     }
     const events = u.tracker.update(text, at);
     this.applyIntents(utt, u, events, text, at);
@@ -203,10 +208,12 @@ export class RealtimeMode {
     if (!addressed) {
       bus.emit('log', { level: 'info', msg: `not addressed to GINNY, ignoring: "${text}"` });
       this.dropSpeculative('not addressed');
+      this.ctx.speaker.resume();
       this.publish(m);
       return;
     }
-    this.ctx.lastInteraction = performance.now();
+    const clearlyForHer = this.ctx.typed || parsed.addressed;
+    if (clearlyForHer) this.ctx.lastInteraction = performance.now();
     if (!this.ctx.llmAvailable) {
       this.offlineReply(text, u);
       this.publish(m);
@@ -214,7 +221,12 @@ export class RealtimeMode {
     }
 
     // stop whatever we were saying for an older turn
-    if (this.responding) this.interrupt('new user turn');
+    // (or keep it on hold when the new words may not have been meant for her)
+    let held: { run: LlmRun | null } | null = null;
+    if (this.ctx.speaker.speaking && !clearlyForHer && !claimsFloor(text)) {
+      this.ctx.speaker.pause();
+      held = { run: this.responding };
+    } else if (this.responding || this.ctx.speaker.speaking) this.interrupt('new user turn');
 
     // memory: use the prefetched result when it was for (almost) this text
     const memory = await this.memoryFor(text, m);
@@ -235,7 +247,8 @@ export class RealtimeMode {
     this.ctx.robot.setState('thinking');
     this.responding = run;
     this.lastRespondedMetrics = m;
-    await this.consume(run, m, text);
+    this.ctx.typed = false;
+    await this.consume(run, m, text, held);
   }
 
   private applyIntents(utt: number, u: UtteranceState, events: IntentEvent[], partial: string, at: number) {
@@ -274,6 +287,7 @@ export class RealtimeMode {
       const words = this.ctx.asr.currentText().split(' ').length;
       if (words >= 12 && now - this.lastNod > 4500) { this.lastNod = now; this.ctx.robot.listeningNod(); }
     }
+    if (this.ctx.speaker.paused && !this.bargePending && !this.speechActive && !this.ctx.asr.currentText() && now - this.lastPartialAt > 4000 && (!this.responding || this.responding.done)) this.ctx.speaker.resume();
     if (!this.ctx.settings.speculative || !this.ctx.llmAvailable) return;
     const text = this.ctx.asr.currentText();
     if (!text || text.split(' ').length < 3) return;
@@ -331,6 +345,9 @@ export class RealtimeMode {
     if (startedNow.length) notes.push(`While the person was still speaking you already started: ${startedNow.join(', ')}.`);
     const unsupported = this.ctx.scheduler.pendingConditionals.filter((c) => c.condition.type === 'unsupported');
     if (unsupported.length) notes.push(`The person asked you to ${unsupported.map((c) => `${c.action} ${describeCondition(c.condition)}`).join('; ')}. Tell them briefly you cannot sense that.`);
+    const mid = this.ctx.speaker.speaking ? this.ctx.speaker.heard : '';
+    if (mid) notes.push(`You were in the middle of talking and have only said: "${mid.slice(-300)}". If the new words are not for you, [[silent]] lets you carry on.`);
+    if (!this.ctx.typed && tools !== 'none' && !parseUtterance(text).addressed) notes.push('The latest words did not include your name. They may be for someone else, or come from a call or a television. Answer only if they clearly continue your conversation or are obviously directed at you; otherwise, or if they are a garbled fragment, reply with exactly [[silent]].');
     const messages = buildMessages({ userText: text, memory, ctx: this.ctx, startedNow, notes });
     bus.emit('llm.request', { turnId: run.turnId, speculative, text });
     (async () => {
@@ -360,14 +377,30 @@ export class RealtimeMode {
     return run;
   }
 
-  private consume(run: LlmRun, m: TurnMetrics, userText: string | null): Promise<void> {
+  private consume(run: LlmRun, m: TurnMetrics, userText: string | null, held: { run: LlmRun | null } | null = null): Promise<void> {
     return new Promise((resolve) => {
+      let engaged = false;
+      /** She decided to answer: give up whatever she was saying before. */
+      const takeFloor = () => {
+        if (engaged) return;
+        engaged = true;
+        this.ctx.lastInteraction = performance.now();
+        if (!held) return;
+        if (held.run && !held.run.done) {
+          held.run.controller.abort();
+          bus.emit('llm.aborted', { turnId: held.run.turnId, reason: 'user took the turn' });
+          held.run.onDone?.();
+        } else this.noteInterrupted();
+        this.ctx.speaker.cancel();
+      };
       let full = '';
       let spoken = '';
       let silent = false;
       const tags = new TagParser(
         (tag) => {
           if (tag === 'silent' || tag === 'stop') { this.onTag(tag, () => { silent = true; }); return; }
+          if (silent) return;
+          takeFloor();
           if ((EXPRESSIONS as readonly string[]).includes(tag)) this.ctx.speaker.setEmotion(tag);
           // move and emote in time with the words, not when the model wrote them
           this.ctx.speaker.mark(() => this.onTag(tag, () => undefined));
@@ -375,6 +408,7 @@ export class RealtimeMode {
         (t) => {
           spoken += t;
           if (silent) return;
+          if (t.trim()) takeFloor();
           if (m.ttsRequest === undefined && t.trim()) { m.ttsRequest = performance.now(); this.ctx.robot.setState('speaking'); }
           this.ctx.speaker.push(t);
         },
@@ -392,6 +426,11 @@ export class RealtimeMode {
         finished = true;
         if (this.responding === run) this.responding = null;
         tags.end();
+        if (held && !engaged && !run.controller.signal.aborted) {
+          // not meant for her (or no answer): carry on with what she was saying
+          if (held.run && !held.run.done) this.responding = held.run;
+          this.ctx.speaker.resume();
+        }
         if (!silent && !run.controller.signal.aborted) this.ctx.speaker.flush();
         m.llmDone = performance.now();
         bus.emit('llm.done', { turnId: run.turnId, text: full, ms: m.llmDone - run.requestAt });
@@ -401,7 +440,7 @@ export class RealtimeMode {
           const heard = this.ctx.speaker.speaking ? this.ctx.speaker.heard : '';
           this.remember(userText, heard ? `${heard} ... (interrupted)` : '', silent);
         } else if (!run.error) this.remember(userText, spoken.trim(), silent);
-        else if (!spoken.trim()) this.ctx.speaker.say('Sorry, I lost my train of thought for a second. Could you say that again?');
+        else if (!spoken.trim() && !held) this.ctx.speaker.say('Sorry, I lost my train of thought for a second. Could you say that again?');
         this.publish(m);
         resolve();
       };
@@ -496,6 +535,8 @@ export class RealtimeMode {
 
   /** Persist the exchange and update the Social World Model in the background. */
   private remember(userText: string | null, reply: string, silent: boolean) {
+    // overheard, not addressed to GINNY: none of her business, so nothing is kept
+    if (silent) return;
     const ctx = this.ctx;
     const last = [...ctx.history].reverse().find((h) => h.role === 'assistant')?.content;
     const previous = typeof last === 'string' ? last : undefined;
@@ -541,11 +582,15 @@ export class RealtimeMode {
 
   // ------------------------------------------------------------------ interruption
 
+  /** The reply was complete but not fully spoken: remember only what was heard. */
+  private noteInterrupted() {
+    const last = this.ctx.history[this.ctx.history.length - 1];
+    if (last?.role === 'assistant') last.content = `${this.ctx.speaker.heard} ... (interrupted)`;
+  }
+
   interrupt(reason: string) {
     if (!this.responding && this.ctx.speaker.speaking) {
-      // the reply was complete but not fully spoken: remember only what was heard
-      const last = this.ctx.history[this.ctx.history.length - 1];
-      if (last?.role === 'assistant') last.content = `${this.ctx.speaker.heard} ... (interrupted)`;
+      this.noteInterrupted();
     }
     if (this.responding) {
       this.responding.controller.abort();

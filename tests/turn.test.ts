@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { looksUnfinished, nextSpeechChunk } from '../src/shared/turn';
+import { claimsFloor, fixName, looksUnfinished, nextSpeechChunk } from '../src/shared/turn';
 import { cleanKeyframes, poseAt } from '../src/shared/movement';
 import { replyOpening, TagParser } from '../src/client/dialogue/context';
 import { generationParams } from '../server/openrouter';
@@ -9,6 +9,11 @@ import { SocialWorldModel } from '../server/memory';
 describe('turn taking', () => {
   it.each(['I went to the', 'and then I was like', 'I was late because', 'so my friend and', 'well um', 'I think it was really', 'when I got home,'])('waits after "%s"', (t) => expect(looksUnfinished(t)).toBe(true));
   it.each(['what is this', 'how are you', 'what do you think about that', 'do you like her', 'I think so', 'tell me a joke', 'stop', 'dance with me', 'I had an exam today.', 'who am I', 'what are you thinking about', 'come in', ''])('answers after "%s"', (t) => expect(looksUnfinished(t)).toBe(false));
+});
+
+describe('interruptions', () => {
+  it.each(['stop', 'Wait, what', 'GINNY', 'no, the other one', 'hold on a second', 'Actually'])('"%s" stops her at once', (t) => expect(claimsFloor(t)).toBe(true));
+  it.each(['she displays outstanding leadership', 'is it a great', 'I know, right', 'and there is no milk'])('"%s" only pauses her', (t) => expect(claimsFloor(t)).toBe(false));
 });
 
 describe('speech chunks', () => {
@@ -79,4 +84,15 @@ describe('tools and model settings', () => {
     expect(generationParams('anthropic/claude-haiku-5.5', 200)).toMatchObject({ max_tokens: 200, reasoning: { enabled: false } });
     expect(generationParams('anthropic/claude-sonnet-5.5', 200)).toMatchObject({ max_tokens: 800, reasoning: { effort: 'minimal' } });
   });
+});
+
+describe('her name as misheard by speech recognition', () => {
+  it.each([
+    ['Jimmy what is the most surprising thing about octopuses', 'Ginny what is the most surprising thing about octopuses'],
+    ['Jimmy stock', 'Ginny stop'],
+    ['hey Jimmy, wave at me', 'hey Ginny wave at me'],
+    ['Jimmy', 'Ginny'],
+  ])('"%s" is for her', (heard, meant) => expect(fixName(heard, true)).toBe(meant));
+  it.each(['Jimmy is my brother', 'Jimmy and I went out', "Jimmy's car broke", 'I saw Jimmy today', 'Jimmy said hello', 'turn on the nuclear one'])('"%s" is left alone', (t) => expect(fixName(t, true)).toBe(t));
+  it('waits for the next word before deciding', () => expect(fixName('Jimmy', false)).toBe('Jimmy'));
 });

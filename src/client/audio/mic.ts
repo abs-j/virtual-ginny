@@ -53,8 +53,8 @@ export class Mic {
   private recordWaiters: ((wav: Blob) => void)[] = [];
   private clapState = { peakAt: 0, inBurst: false, burstMs: 0 };
 
-  async start(deviceStream?: MediaStream) {
-    this.stream = deviceStream ?? await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true } });
+  async start(deviceStream?: MediaStream, deviceId?: string) {
+    this.stream = deviceStream ?? await navigator.mediaDevices.getUserMedia({ audio: { ...(deviceId ? { deviceId: { exact: deviceId } } : {}), echoCancellation: true, noiseSuppression: true, autoGainControl: true } });
     this.ctx = new AudioContext();
     this.sampleRate = this.ctx.sampleRate;
     const url = URL.createObjectURL(new Blob([WORKLET], { type: 'application/javascript' }));

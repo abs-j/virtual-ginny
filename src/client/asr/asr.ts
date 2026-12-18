@@ -11,6 +11,7 @@
  * An echo filter drops hypotheses that are just GINNY's own voice picked up
  * by the microphone.
  */
+import { fixName } from '../../shared/turn';
 import { bus } from '../bus';
 
 export interface AsrSource {
@@ -103,7 +104,7 @@ export class WebSpeechASR extends BaseAsr {
     return typeof window !== 'undefined' && ('webkitSpeechRecognition' in window || 'SpeechRecognition' in window);
   }
 
-  constructor(isEcho: EchoFilter, private lang = navigator.language || 'en-US') { super(isEcho); }
+  constructor(isEcho: EchoFilter, private lang = navigator.language || 'en-US', private track: () => MediaStreamTrack | null = () => null) { super(isEcho); }
 
   start() {
     if (this.running) return;
@@ -120,14 +121,14 @@ export class WebSpeechASR extends BaseAsr {
       for (let i = this.finalizedUpTo; i < e.results.length; i++) {
         const r = e.results[i];
         if (r.isFinal) {
-          if (interim) { this.partial(interim + ' ' + r[0].transcript); interim = ''; }
-          this.final((r[0].transcript as string));
+          if (interim) { this.partial(fixName(interim + ' ' + r[0].transcript, false)); interim = ''; }
+          this.final(fixName(r[0].transcript as string, true));
           this.finalizedUpTo = i + 1;
         } else {
           interim += r[0].transcript;
         }
       }
-      if (interim) this.partial(interim);
+      if (interim) this.partial(fixName(interim, false));
     };
     rec.onerror = (e: any) => {
       if (e.error !== 'no-speech' && e.error !== 'aborted') bus.emit('asr.error', { error: e.error });
@@ -136,7 +137,10 @@ export class WebSpeechASR extends BaseAsr {
       this.rec = null;
       if (this.running) setTimeout(() => { if (this.running) { this.running = false; this.start(); } }, 100);
     };
-    rec.start();
+    // Recognise the same microphone the voice detector hears (echo cancelled), not the system default.
+    // Browsers without support for this ignore the argument.
+    const track = this.track();
+    try { if (track?.readyState === 'live') rec.start(track); else rec.start(); } catch { rec.start(); }
     this.rec = rec;
   }
 

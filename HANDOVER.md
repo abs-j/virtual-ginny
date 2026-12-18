@@ -9,7 +9,11 @@ prompt caching, hedging, narrow-window layout fix.
 
 **Verified:** see the top of `docs/RESULTS.md`.
 
-**Not verified:** a real microphone in a real room (echo of the neural voice without headphones
+**Found by testing in real Chrome (2026-12-18), fixed:** Chrome writes "Ginny" as "Jimmy"
+(`fixName` in `shared/turn.ts`); overheard talk was answered, cut her off and was stored (she now
+pauses, and resumes if it was not for her); the recogniser now uses the chosen microphone.
+
+**Not verified:** a person speaking in a real room (echo of the neural voice without headphones
 especially), real faces for recognition and greetings, and the `bench` comparison with the new models.
 
 **Next:** test with a real microphone; re-run `bench` (needs espeak-ng and ffmpeg); when the

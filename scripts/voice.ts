@@ -78,6 +78,20 @@ async function main() {
       check('mouth follows the real audio', mouth > 0.05, `lowest peak level ${mouth.toFixed(2)}`);
     }),
     session(async (page) => {
+      const early = await turn(page, 'Turn on the nuclear one.', 6000);
+      check('needs her name before a conversation has started', !early.ev.some((e: any) => e.type === 'llm.done'), '');
+      await turn(page, 'GINNY, tell me a story about a lighthouse keeper.', 15000, 'tts.start');
+      await page.waitForTimeout(1200);
+      const r = await turn(page, 'She displays outstanding leadership qualities in her annual review.', 9000);
+      const resumed = r.ev.some((e: any) => e.type === 'tts.resume') && !r.ev.some((e: any) => e.type === 'tts.end' && e.payload.interrupted);
+      check('carries on when other people are talking', resumed, r.ev.filter((e: any) => /tts\.(pause|resume|end)|llm\.done/.test(e.type)).map((e: any) => `${e.type} ${String(e.payload.text ?? '').slice(0, 30)}`).join(' > '));
+      const stored = await page.evaluate(async () => JSON.stringify(await (await fetch(`/api/memory/person/${(window as any).ginny.ctx.personId}/export`)).json()));
+      check('does not store overheard talk', !/leadership|nuclear/i.test(stored), '');
+      await page.evaluate(() => (window as any).ginny.interrupt());
+      const f = await turn(page, 'What was his name again?', 12000);
+      check('still answers a follow-up without her name', f.ev.some((e: any) => e.type === 'tts.start'), f.ev.filter((e: any) => e.type === 'llm.done').map((e: any) => e.payload.text).join(' ').slice(0, 120));
+    }),
+    session(async (page) => {
       // Chromium's fake camera shows a green test picture with a moving pie shape
       await page.click('#btn-cam');
       await page.waitForFunction(() => !(document.getElementById('btn-vision') as HTMLButtonElement).disabled, null, { timeout: 30000 });

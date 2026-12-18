@@ -41,7 +41,7 @@ if (!guestId) { guestId = crypto.randomUUID(); sessionStorage.setItem('ginny.gue
 
 const ctx: Ctx = {
   robot, scheduler, speaker, echo, mic: null, asr: sim, sessionId: crypto.randomUUID(), settings,
-  personId: guestId, personName: null, identityVia: 'unknown', faces: [], history: [], lastInteraction: 0, llmAvailable: false,
+  personId: guestId, personName: null, identityVia: 'unknown', faces: [], history: [], lastInteraction: -Infinity, typed: false, llmAvailable: false,
   reminders: null, background: new Set(), captureFrame: () => (vision ? grabFrame() : null),
 };
 (window as any).ginny = { ctx, bus, sim, runScenario, setMode, scenarios: SCENARIOS, startMic: () => startMic(), interrupt: () => realtime.interrupt('requested') };
@@ -151,14 +151,20 @@ async function startMic() {
   try {
     const mic = new Mic();
     mic.headphones = settings.headphones;
-    await mic.start();
+    await mic.start(undefined, localStorage.getItem('ginny.mic') || undefined).catch((e) => {
+      // the chosen microphone was unplugged
+      if ((e as Error).name !== 'OverconstrainedError' && (e as Error).name !== 'NotFoundError') throw e;
+      localStorage.removeItem('ginny.mic');
+      return mic.start();
+    });
+    void listMics();
     ctx.mic = mic;
     mic.opts.hangoverMs = mode === 'baseline' ? 1000 : 550;
     if (params.get('asr') === 'sim') {
       // benchmark: real microphone audio drives VAD/recording; partials come from the simulator
       bus.emit('log', { level: 'info', msg: 'ASR: simulator (benchmark mode)' });
     } else if (WebSpeechASR.supported() && !settings.serverAsr) {
-      web = new WebSpeechASR(echo.isEcho, settings_lang());
+      web = new WebSpeechASR(echo.isEcho, settings_lang(), () => ctx.mic?.stream?.getAudioTracks()[0] ?? null);
       web.start();
       ctx.asr = web;
     } else {
@@ -170,6 +176,20 @@ async function startMic() {
     alert(`Microphone unavailable: ${(e as Error).message}`);
   }
 }
+
+/** Names are only available once microphone access has been granted. */
+async function listMics() {
+  const sel = $<HTMLSelectElement>('set-mic');
+  const mics = (await navigator.mediaDevices?.enumerateDevices() ?? []).filter((d) => d.kind === 'audioinput' && d.deviceId && d.deviceId !== 'default');
+  const using = ctx.mic?.stream?.getAudioTracks()[0]?.getSettings().deviceId ?? localStorage.getItem('ginny.mic');
+  sel.replaceChildren(new Option('Chosen by the browser', ''), ...mics.map((d) => new Option(d.label || 'Microphone', d.deviceId)));
+  if (mics.some((d) => d.deviceId === using)) sel.value = using!;
+}
+$<HTMLSelectElement>('set-mic').onchange = async (e) => {
+  localStorage.setItem('ginny.mic', (e.target as HTMLSelectElement).value);
+  if (ctx.mic) { await startMic(); await startMic(); } // stop, then start with the new one
+};
+void listMics();
 
 function settings_lang() { return localStorage.getItem('ginny.lang') || navigator.language || 'en-US'; }
 
@@ -214,7 +234,7 @@ $('btn-vision').onclick = () => setVision(!vision);
 // ------------------------------------------------------------------ simulator & scenarios
 $('sim-say').onclick = () => {
   const t = $<HTMLInputElement>('sim-text').value.trim();
-  if (t) { baseline.simulated = true; void sim.say(t); }
+  if (t) { baseline.simulated = true; ctx.typed = true; void sim.say(t); }
 };
 $<HTMLInputElement>('sim-text').addEventListener('keydown', (e) => { if (e.key === 'Enter') $('sim-say').click(); });
 const scSel = $<HTMLSelectElement>('scenario');

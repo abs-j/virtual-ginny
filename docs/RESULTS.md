@@ -7,13 +7,17 @@ recognition lag); models and voice are real. Small samples: treat as indicative.
 
 | Check | First version | Second version |
 |---|---|---|
-| Unit tests | 55/55 | 92/92 |
-| `e2e` (same machine, run side by side) | 16/17: failed *memory recall* | 17/17 in three runs |
+| Unit tests | 55/55 | 113/113 |
+| `e2e` (same machine, run side by side) | 16/17: failed *memory recall* | 17/17 in every run |
 | Reply text ready after end of speech, median of 8 e2e turns | 1371 ms (Haiku 5.5) | 1296 ms (Sonnet 5.5) |
 | Speculative reply used | 0/8 | 7/8 |
-| `voice` (real neural speech) | n/a | 12/12 in the last run |
+| `voice` (real neural speech) | n/a | 16/16 in the last run |
 | End of speech until sound, median of 5 | not measured | 1.94 s [1.78 to 2.45]; the run before: 1.85 s |
 
+- Real Chrome with Web Speech, synthetic speaker through a virtual audio device (one run of six
+  lines): ignored talk before her name was used, answered, paused and resumed around unrelated
+  talk, stopped on "Ginny, stop", answered a follow-up without her name, danced and told a joke.
+  Sound started roughly 2 to 3.3 s after the speaker finished.
 - The neural voice adds about 0.5 to 0.7 s that the browser voice does not need.
 - Speculation never ran in time before because typed speech reported silence only after the VAD
   hangover. The simulator now reports when the voice stops, as a microphone does, so part of the

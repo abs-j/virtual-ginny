@@ -95,7 +95,7 @@ memory recall.
 ## Tests and measurements
 
 ```bash
-npm test          # 92 unit tests: intent engine, memory, turn-taking, tools, hedging
+npm test          # 113 unit tests: intent engine, memory, turn-taking, tools, hedging
 ```
 
 ```bash

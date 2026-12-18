@@ -43,6 +43,8 @@ export interface Ctx {
   faces: FaceTrack[];
   history: ChatMsg[];
   lastInteraction: number;
+  /** the current words were typed into the text box, so they are certainly for GINNY */
+  typed: boolean;
   llmAvailable: boolean;
   reminders: Reminders | null;
   /** tasks the stronger background model is working on */
@@ -102,6 +104,7 @@ const PERSONA = [
   '- This is spoken audio. Plain conversational sentences only: no markdown, lists, emoji, web addresses, or stage directions in asterisks or single brackets. Say numbers and units the way people say them.',
   '- Start with a short opening clause so you can begin talking right away.',
   '- Match length to the moment. Small talk: one or two short sentences. Real questions: two to four. Stories, explanations or anything they asked to hear at length: up to about 150 words.',
+  '- You hear everything in the room: phone calls, television, people talking to each other. When something is not meant for you, reply with exactly [[silent]] and nothing else. Staying quiet is better than barging in.',
   '- You keep listening while you talk, so people may interrupt you. If a line in the history is marked as interrupted, they did not hear the rest.',
   '- The words you receive come from speech recognition. Quietly work out what was meant when a word looks wrong. If it is truly unclear, ask.',
   '',

@@ -26,6 +26,15 @@ export function looksUnfinished(text: string): boolean {
 }
 
 /**
+ * Words that clearly claim the floor while GINNY is talking. Anything else only
+ * pauses her until it is known whether it was meant for her.
+ */
+export function claimsFloor(text: string): boolean {
+  return /\b(stop|wait|hold on|hang on|pause|quiet|shut up|enough|never ?mind|excuse me|ginny|jenny|genie|jinny)\b/.test(text.toLowerCase())
+    || /^\W*(no|actually|sorry|but)\b/i.test(text);
+}
+
+/**
  * Split off the next piece of text to synthesise, or null if more text is needed.
  * The opening piece is cut at the first clause so speech starts sooner; later
  * pieces are longer because natural intonation needs context.
@@ -46,4 +55,21 @@ export function nextSpeechChunk(buffer: string, opening: boolean): { chunk: stri
     if (cut > 60) return { chunk: buffer.slice(0, cut + 1).trim(), rest: buffer.slice(cut + 2) };
   }
   return null;
+}
+
+/**
+ * Speech recognisers rarely know the name GINNY and write a common one instead
+ * (Chrome: "Jimmy"). Put it right, but only where someone is being called:
+ * "Jimmy, what time is it" yes, "Jimmy is my brother" no. While the words are still
+ * arriving a bare "Jimmy" is left alone, because the next word decides.
+ */
+export function fixName(text: string, final: boolean): string {
+  const m = text.match(/^(\s*(?:(?:hey|hi|hello|ok|okay|so|um|uh|oh|and|thanks|thank you|good morning|good night)[\s,]+)*)(jimmy|jimi|jimmie|jeannie|jinnie|jinni|gini|jimny|jini|chinny|jeanne|jenna)\b(?!['’])[\s,]*(.*)$/is);
+  if (!m) return text;
+  const [, lead, , rest] = m;
+  if (!rest.trim()) return final ? `${lead}Ginny` : text;
+  // talking about a person of that name
+  if (/^(and|or|is|isn|was|wasn|has|had|hasn|says|said|told|went|goes|got|gets|came|comes|likes|loves|hates|wants|wanted|thinks|thought|knows|knew|works|worked|lives|lived|plays|played|studies|made|makes|took|takes|asked|asks|will|won|would|doesn|didn|does|did|from|who|also|just)\b/i.test(rest)) return text;
+  // "Ginny, stop" comes out as "Jimmy stock"
+  return `${lead}Ginny ${/^(stock|stopped|stuck|stops)\W*$/i.test(rest) ? 'stop' : rest}`;
 }

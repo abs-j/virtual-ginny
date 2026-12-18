@@ -174,6 +174,10 @@ directly, so stages overlap in time.
   speculative reply is synthesised before the turn ends. Tags become marks that fire with the audio.
 - **Turn end** (`shared/turn.ts`): if the transcript stops mid-thought, wait up to 1.1 s longer.
 
+- **Overheard speech:** while GINNY talks, other words only pause her (`claimsFloor` lists the ones
+  that stop her at once). The model then answers or replies `[[silent]]`, in which case she
+  resumes. Overheard words are not stored, but during a conversation they do reach the model.
+
 ### 3.4 Social World Model (`server/memory.ts`, `server/extractor.ts`)
 
 - SQLite tables: `persons`, `relationships`, `facts` (embedded), `messages` (embedded).
