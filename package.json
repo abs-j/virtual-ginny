@@ -13,7 +13,11 @@
     "test": "vitest run",
     "typecheck": "tsc --noEmit",
     "bench": "tsx --env-file-if-exists=.env scripts/bench.ts",
-    "e2e": "tsx --env-file-if-exists=.env scripts/e2e.ts"
+    "e2e": "tsx --env-file-if-exists=.env scripts/e2e.ts",
+    "voice": "tsx --env-file-if-exists=.env scripts/voice.ts",
+    "faces": "tsx scripts/faces.ts",
+    "people": "tsx scripts/people.ts",
+    "memory-scale": "tsx --env-file-if-exists=.env scripts/memory-scale.ts"
   },
   "dependencies": {
     "@vladmandic/face-api": "^1.7.15",

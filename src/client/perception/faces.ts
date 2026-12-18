@@ -27,7 +27,11 @@ interface Track {
   announced: boolean;
 }
 
-const MATCH_THRESHOLD = 0.5;
+/**
+ * Same person: 0.21 to 0.42 in the AI-face test, look-alikes from 0.27 up (npm run faces). No value
+ * separates them, so a match only suggests a name: see Ctx.candidate.
+ */
+const MATCH_THRESHOLD = 0.45;
 
 export class FacePerception {
   video: HTMLVideoElement;
@@ -36,6 +40,8 @@ export class FacePerception {
   private tracks = new Map<number, Track>();
   private nextId = 1;
   private gallery: { id: string; name: string | null; descriptors: Float32Array[] }[] = [];
+  /** smaller input finds close-up faces, larger input finds distant ones */
+  detector = { inputSize: 416, scoreThreshold: 0.35 };
   private frame = 0;
   lastMs = 0;
   /** is the user currently speaking (from VAD) */
@@ -103,7 +109,7 @@ export class FacePerception {
     if (this.video.readyState < 2) return;
     this.frame++;
     const withDescriptors = this.frame % 3 === 1 || [...this.tracks.values()].some((t) => t.seen < 3);
-    const opts = new faceapi.TinyFaceDetectorOptions({ inputSize: 320, scoreThreshold: 0.5 });
+    const opts = new faceapi.TinyFaceDetectorOptions(this.detector);
     const base = faceapi.detectAllFaces(this.video, opts).withFaceLandmarks(true).withFaceExpressions();
     const dets: any[] = withDescriptors ? await base.withFaceDescriptors() : await base;
     const now = performance.now();
@@ -168,7 +174,7 @@ export class FacePerception {
       if (!speaker && this.tracks.size === 1) speaker = [...this.tracks.values()][0];
     }
     const out: FaceTrack[] = [...this.tracks.values()].filter((t) => t.seen >= 2).map((t) => ({
-      trackId: t.id, box: t.box, personId: t.personId, name: t.name, distance: t.distance, expression: t.expression,
+      trackId: t.id, box: t.box, settled: t.votes.length >= 4, personId: t.personId, name: t.name, distance: t.distance, expression: t.expression,
       speaking: t === speaker, mouth: t.mouth[t.mouth.length - 1] ?? 0,
       cx: (0.5 - (t.box.x + t.box.w / 2)) * 2, cy: (t.box.y + t.box.h / 2 - 0.45) * 2,
     }));
@@ -195,7 +201,7 @@ export class FacePerception {
     while (samples.length < 5 && performance.now() < deadline) {
       const t = this.tracks.get(trackId) ?? [...this.tracks.values()][0];
       if (!t) throw new Error('No face visible');
-      const d = await faceapi.detectSingleFace(this.video, new faceapi.TinyFaceDetectorOptions({ inputSize: 320 })).withFaceLandmarks(true).withFaceDescriptor();
+      const d = await faceapi.detectSingleFace(this.video, new faceapi.TinyFaceDetectorOptions(this.detector)).withFaceLandmarks(true).withFaceDescriptor();
       if (d) samples.push(Array.from(d.descriptor));
       await new Promise((r) => setTimeout(r, 300));
     }

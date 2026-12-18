@@ -95,6 +95,7 @@ export class SocialWorldModel {
     this.db.exec(`
       PRAGMA journal_mode = WAL;
       PRAGMA foreign_keys = ON;
+      PRAGMA secure_delete = ON;
       CREATE TABLE IF NOT EXISTS persons (
         id TEXT PRIMARY KEY, name TEXT, consent_biometric INTEGER NOT NULL DEFAULT 0,
         consent_at TEXT, created_at TEXT NOT NULL, last_seen TEXT, face_descriptors TEXT,
@@ -182,6 +183,11 @@ export class SocialWorldModel {
   setName(personId: string, name: string): { id: string; merged: boolean } {
     const current = this.ensurePerson(personId);
     const existing = this.findByName(name);
+    // An enrolled person does not become somebody else: "No, I'm Nina" from a look-alike
+    // must not rename Lin. Small differences are corrections of a misheard name.
+    if (current.name && current.hasFace && nameSimilarity(name, current.name) < 60) {
+      return { id: existing && existing.id !== current.id ? existing.id : this.createPerson(name, { enrolled: true }).id, merged: false };
+    }
     if (existing && existing.id !== current.id) {
       if (!current.name && !current.hasFace) {
         this.mergeInto(current.id, existing.id);
@@ -334,14 +340,14 @@ export class SocialWorldModel {
    */
   async retrieve(personId: string | null, query: string, opts: { topK?: number; recentK?: number; excludeSession?: string } = {}): Promise<RetrievalResult> {
     const t0 = performance.now();
-    const topK = opts.topK ?? 6;
+    const topK = opts.topK ?? 12;
     const recentK = opts.recentK ?? 8;
     const person = personId ? this.getPerson(personId) : null;
     if (!person) return { person: null, facts: [], relationships: [], episodes: [], recent: [], method: 'none', ms: performance.now() - t0 };
 
     const rows = this.db.prepare('SELECT id, person_id, session_id, role, text, created_at, seq, embedding FROM messages WHERE person_id = ? ORDER BY seq').all(person.id) as any[];
     const factRows = this.db.prepare('SELECT id, person_id, category, text, created_at, embedding FROM facts WHERE person_id = ?').all(person.id) as any[];
-    const recent = rows.slice(-recentK).map(toMsg);
+    const recent = (recentK > 0 ? rows.slice(-recentK) : []).map(toMsg);
     const recentIds = new Set(recent.map((m) => m.id));
 
     let method: RetrievalResult['method'] = 'lexical';
@@ -373,7 +379,7 @@ export class SocialWorldModel {
     const facts = factRows
       .map((r) => ({ r, s: scoreFact(r) }))
       .sort((a, b) => b.s - a.s)
-      .slice(0, 12)
+      .slice(0, 20)
       .map(({ r }) => ({ id: r.id, personId: r.person_id, category: r.category, text: r.text, createdAt: r.created_at }));
 
     return { person, facts, relationships: this.describeRelationships(person.id), episodes, recent, method, ms: performance.now() - t0 };
@@ -381,12 +387,17 @@ export class SocialWorldModel {
 
   // ---------------------------------------------------------------- deletion & export
 
+  /** Overwrite deleted text in the main file and empty the write-ahead log, which still holds it. */
+  private purge() { this.db.exec('PRAGMA wal_checkpoint(TRUNCATE)'); }
+
   deletePerson(personId: string) {
     this.db.prepare('DELETE FROM persons WHERE id = ?').run(personId);
+    this.purge();
   }
 
   deleteFact(factId: string) {
     this.db.prepare('DELETE FROM facts WHERE id = ?').run(factId);
+    this.purge();
   }
 
   deleteRelationship(relId: string) {
@@ -395,10 +406,12 @@ export class SocialWorldModel {
 
   clearMessages(personId: string) {
     this.db.prepare('DELETE FROM messages WHERE person_id = ?').run(personId);
+    this.purge();
   }
 
   deleteAll() {
     this.db.exec('DELETE FROM relationships; DELETE FROM facts; DELETE FROM messages; DELETE FROM persons;');
+    this.purge();
   }
 
   exportPerson(personId: string) {

@@ -26,12 +26,24 @@ input, select { background: var(--panel2); border: 1px solid var(--line); border
 .controls { display: flex; gap: 8px; }
 .settings { display: flex; flex-wrap: wrap; gap: 14px 22px; padding: 10px 16px; background: #121727; border-bottom: 1px solid var(--line); font-size: 13px; }
 .settings label { display: flex; align-items: center; gap: 6px; }
+.settings select { max-width: 220px; }
 .settings input[type=number] { width: 70px; }
 
 .layout { display: grid; grid-template-columns: minmax(360px, 1fr) minmax(520px, 1.25fr); gap: 14px; padding: 14px; }
-@media (max-width: 1100px) { .layout { grid-template-columns: 1fr; } }
+button:disabled { opacity: .45; cursor: not-allowed; }
+button.on { border-color: var(--ok); color: var(--ok); }
 .stage-col { display: flex; flex-direction: column; gap: 10px; position: sticky; top: 64px; align-self: start; }
 .stage { position: relative; background: radial-gradient(ellipse at 50% 35%, #26314f 0%, #141a2b 70%); border: 1px solid var(--line); border-radius: 16px; height: min(62vh, 560px); overflow: hidden; }
+/* one column: the stage must scroll away, or it covers the panels below */
+@media (max-width: 1100px) {
+  .layout { grid-template-columns: minmax(0, 1fr); }
+  .stage-col { position: static; }
+  .topbar { flex-wrap: wrap; }
+}
+@media (max-width: 700px) {
+  .dash, .memgrid { grid-template-columns: minmax(0, 1fr); }
+  .brand small { display: none; }
+}
 #robot { width: 100%; height: 100%; display: block; }
 .state-chip { position: absolute; top: 12px; left: 12px; padding: 3px 10px; border-radius: 99px; background: rgba(0,0,0,.4); font-size: 12px; text-transform: uppercase; letter-spacing: .08em; }
 .active-chips { position: absolute; top: 12px; right: 12px; display: flex; flex-direction: column; gap: 4px; align-items: flex-end; }
@@ -44,8 +56,9 @@ input, select { background: var(--panel2); border: 1px solid var(--line); border
 .cap .who { color: var(--muted); width: 52px; flex: none; font-size: 12px; padding-top: 2px; text-transform: uppercase; }
 .partial { color: var(--muted); }
 .final { color: var(--text); }
-.simbar { display: flex; gap: 6px; }
-.simbar input { flex: 1; min-width: 120px; }
+.simbar { display: flex; flex-wrap: wrap; gap: 6px; }
+.simbar input { flex: 1 1 100%; min-width: 0; }
+.simbar select { flex: 1; min-width: 0; }
 .status { font-size: 12px; color: var(--muted); display: flex; flex-wrap: wrap; gap: 6px 14px; }
 .status b { color: var(--text); font-weight: 500; }
 
@@ -101,3 +114,17 @@ dialog label { display: flex; gap: 8px; align-items: center; margin: 10px 0; }
 dialog label.check { align-items: flex-start; }
 dialog menu { display: flex; justify-content: flex-end; gap: 8px; padding: 0; }
 @media (prefers-reduced-motion: reduce) { #mic-level { transition: none; } }
+
+.talk { width: 100%; padding: 14px; font-size: 1.05em; touch-action: none; user-select: none; }
+.talk.on { background: #1f8a5b; border-color: #3ddc97; }
+.talk[hidden] { display: none; }
+
+.plan { display: flex; align-items: center; gap: 14px; flex-basis: 100%; }
+.plan[hidden], .plan-note[hidden] { display: none; }
+.plan a, .plan-note a, #plan-welcome a { color: var(--accent); }
+.plan a.siwc { background: #000; color: #fff; border: 1px solid #555; border-radius: 999px; padding: 8px 18px; text-decoration: none; font-weight: 600; white-space: nowrap; }
+.plan a.siwc:hover, .plan a.siwc:focus-visible { border-color: #fff; }
+.plan-note { font-size: 12px; opacity: .85; margin-top: 6px; }
+.plan-note.bad span { color: var(--bad); }
+#plan-welcome { background: var(--panel2); color: inherit; border: 1px solid var(--line); border-radius: 14px; max-width: 420px; padding: 22px; }
+#plan-welcome::backdrop { background: rgb(0 0 0 / .6); }

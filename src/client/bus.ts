@@ -8,6 +8,8 @@ import type { ActionName, ActionParams, Condition } from '../shared/intent';
 export interface FaceTrack {
   trackId: number;
   box: { x: number; y: number; w: number; h: number };
+  /** enough frames seen to trust personId (including "nobody I know") */
+  settled: boolean;
   personId: string | null;
   name: string | null;
   distance: number | null;
@@ -36,6 +38,8 @@ export interface Events {
   'action.conditional_removed': { id: string; reason: string };
   'memory.retrieved': { query: string; result: unknown; ms: number; partial: boolean };
   'memory.updated': { summary: string };
+  'llm.failed': { message: string };
+  'identity.rejected': { personId: string };
   'speaker.changed': { personId: string; name: string | null; via: string };
   'faces': { tracks: FaceTrack[]; ms: number };
   'face.arrived': { trackId: number; name: string | null };
@@ -44,6 +48,7 @@ export interface Events {
   'llm.first_token': { turnId: number; ms: number };
   'llm.delta': { turnId: number; delta: string };
   'llm.done': { turnId: number; text: string; ms: number };
+  'tool.used': { name: string; args: Record<string, unknown> };
   'llm.aborted': { turnId: number; reason: string };
   'tts.start': { text: string };
   'tts.end': { interrupted: boolean };

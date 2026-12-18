@@ -1,3 +1,6 @@
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { SocialWorldModel, nameSimilarity } from '../server/memory';
 import { ruleExtract, extractAndApply } from '../server/extractor';
@@ -13,6 +16,29 @@ const fakeEmbed = async (texts: string[]) => texts.map((t) => {
 });
 
 describe('Social World Model', () => {
+  it('a look-alike giving another name does not rename an enrolled person', () => {
+    const m = new SocialWorldModel(':memory:');
+    const lin = m.createPerson('Lin');
+    m.enrollFace(lin.id, [Array(128).fill(0.1)], true);
+    const r = m.setName(lin.id, 'Nina');
+    expect(r.id).not.toBe(lin.id);
+    expect(m.getPerson(lin.id)?.name).toBe('Lin');
+    expect(m.getPerson(r.id)?.name).toBe('Nina');
+  });
+
+  it('leaves no trace on disk of a forgotten person', async () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ginny-'));
+    const onDisk = () => fs.readdirSync(dir).some((f) => fs.readFileSync(path.join(dir, f)).includes('purple walrus'));
+    const m = new SocialWorldModel(path.join(dir, 'm.sqlite'));
+    const p = m.createPerson('Alex');
+    await m.addMessage(p.id, 's1', 'user', 'my secret is a purple walrus');
+    expect(onDisk()).toBe(true);
+    m.deletePerson(p.id);
+    expect(onDisk()).toBe(false);
+    m.db.close();
+    fs.rmSync(dir, { recursive: true });
+  });
+
   it('stores and retrieves episodic memory across sessions', async () => {
     const m = new SocialWorldModel(':memory:', fakeEmbed);
     const p = m.createPerson('Alex');

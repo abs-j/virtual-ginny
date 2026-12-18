@@ -15,13 +15,31 @@
       </div>
       <div class="controls">
         <button id="btn-mic" class="primary">Start microphone</button>
+        <select id="set-listen" aria-label="When GINNY listens" title="With a television or other people nearby, use Hold to talk.">
+          <option value="hold">Hold to talk</option>
+          <option value="name">When I say "Ginny"</option>
+          <option value="always">Everything (quiet room)</option>
+        </select>
         <button id="btn-cam">Start camera</button>
+        <button id="btn-vision" aria-pressed="false" disabled title="Sends one camera photo with each thing you say to the AI model, so GINNY can talk about what she sees. Start the camera first.">Let GINNY see</button>
         <button id="btn-settings" aria-expanded="false">Settings</button>
       </div>
     </header>
 
     <section id="settings" class="settings" hidden>
+      <div class="plan" id="plan-off">
+        <div><b>Use your ChatGPT plan</b><br /><small>GINNY's conversations use your plan instead of OpenRouter credit. Her neural voice still uses OpenRouter.</small></div>
+        <a class="siwc" id="plan-connect" href="/api/chatgpt/start" target="_blank" data-oai-siwc-button>Continue with ChatGPT</a>
+      </div>
+      <div class="plan" id="plan-on" hidden>
+        <div><b>ChatGPT connected</b> <small id="plan-email"></small></div>
+        <a href="https://chatgpt.com/settings/usage" target="_blank" rel="noopener">Manage usage</a>
+        <button id="plan-signout" class="mini">Sign out</button>
+      </div>
       <label>Model <select id="set-model"></select></label>
+      <label>Voice <select id="set-voice"></select></label>
+      <label>Microphone <select id="set-mic"></select></label>
+      <label><input type="checkbox" id="set-proactive" checked /> Greet people she recognises</label>
       <label><input type="checkbox" id="set-spec" checked /> Speculative LLM start</label>
       <label><input type="checkbox" id="set-early" checked /> Early endpointing</label>
       <label><input type="checkbox" id="set-prefetch" checked /> Memory prefetch while speaking</label>
@@ -31,6 +49,12 @@
       <label>Commit hold <input type="number" id="set-hold" value="250" min="0" max="1500" step="50" /> ms</label>
       <label>Language <input id="set-lang" size="6" /></label>
     </section>
+
+    <dialog id="plan-welcome">
+      <h2>You're using your ChatGPT plan</h2>
+      <p>GINNY's replies now count towards your ChatGPT plan. You can see and limit this in <a href="https://chatgpt.com/settings/usage" target="_blank" rel="noopener">ChatGPT settings</a>.</p>
+      <form method="dialog"><button class="primary">Got it</button></form>
+    </dialog>
 
     <main class="layout">
       <section class="stage-col">
@@ -43,12 +67,14 @@
           <div class="cap user"><span class="who">You</span><span id="cap-user" class="partial">Say "GINNY, start dancing while I tell you about my day"…</span></div>
           <div class="cap ginny"><span class="who">GINNY</span><span id="cap-ginny"></span></div>
         </div>
+        <button id="btn-talk" class="primary talk">Hold to talk (or hold the spacebar)</button>
         <div class="simbar">
           <input id="sim-text" placeholder="Type what you would say, then Speak (streams word by word like live ASR)" />
           <button id="sim-say">Speak</button>
           <select id="scenario"></select>
           <button id="scenario-run">Run scenario</button>
         </div>
+        <div class="plan-note" id="plan-note" hidden><span></span> <a href="https://chatgpt.com/settings/usage" target="_blank" rel="noopener">Manage usage</a></div>
         <div class="status" id="status"></div>
       </section>
 

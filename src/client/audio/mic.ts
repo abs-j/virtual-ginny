@@ -53,8 +53,8 @@ export class Mic {
   private recordWaiters: ((wav: Blob) => void)[] = [];
   private clapState = { peakAt: 0, inBurst: false, burstMs: 0 };
 
-  async start(deviceStream?: MediaStream) {
-    this.stream = deviceStream ?? await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true } });
+  async start(deviceStream?: MediaStream, deviceId?: string) {
+    this.stream = deviceStream ?? await navigator.mediaDevices.getUserMedia({ audio: { ...(deviceId ? { deviceId: { exact: deviceId } } : {}), echoCancellation: true, noiseSuppression: true, autoGainControl: true } });
     this.ctx = new AudioContext();
     this.sampleRate = this.ctx.sampleRate;
     const url = URL.createObjectURL(new Blob([WORKLET], { type: 'application/javascript' }));
@@ -68,6 +68,12 @@ export class Mic {
     sink.gain.value = 0;
     node.connect(sink).connect(this.ctx.destination);
     if (this.ctx.state === 'suspended') await this.ctx.resume();
+  }
+
+  /** Muted means silence for the recogniser as well: nothing heard in the room leaves the page. */
+  mute(on: boolean) {
+    this.stream?.getAudioTracks().forEach((t) => { t.enabled = !on; });
+    if (on) this.silentMs = this.opts.hangoverMs; // end the utterance now, not after the usual pause
   }
 
   stop() {

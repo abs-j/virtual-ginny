@@ -19,7 +19,9 @@ export type ActionName =
   | 'dance' | 'wave' | 'nod' | 'shake_head' | 'look_around' | 'spin' | 'jump'
   | 'high_five' | 'handshake' | 'point' | 'bow' | 'celebrate' | 'think'
   | 'arms_up' | 'clap' | 'look_at_me' | 'move_left' | 'move_right'
-  | 'move_forward' | 'move_back';
+  | 'move_forward' | 'move_back'
+  /** choreographed by the LLM from keyframes; never produced by the rules */
+  | 'custom';
 
 export const ACTIONS: ActionName[] = [
   'dance', 'wave', 'nod', 'shake_head', 'look_around', 'spin', 'jump', 'high_five',
@@ -37,7 +39,13 @@ export type Condition =
   | { type: 'clap' }
   | { type: 'unsupported'; text: string };
 
+/** One pose of an invented movement; joints left out stay neutral. */
+export interface Keyframe { t: number; [joint: string]: number }
+
 export interface ActionParams {
+  /** custom movements only */
+  name?: string;
+  keyframes?: Keyframe[];
   style?: string;
   /** seconds; undefined = action default; Infinity = until stopped */
   duration?: number;

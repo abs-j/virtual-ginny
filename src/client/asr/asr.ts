@@ -11,6 +11,7 @@
  * An echo filter drops hypotheses that are just GINNY's own voice picked up
  * by the microphone.
  */
+import { fixName } from '../../shared/turn';
 import { bus } from '../bus';
 
 export interface AsrSource {
@@ -20,6 +21,8 @@ export interface AsrSource {
   /** End the current utterance now (VAD says the user stopped) */
   forceEndpoint(): void;
   currentText(): string;
+  /** simulated speech only: when the voice stops (what the microphone would report) */
+  voiceEndsAt?: number;
 }
 
 type EchoFilter = (text: string) => boolean;
@@ -96,12 +99,14 @@ export class WebSpeechASR extends BaseAsr {
   private rec: SR | null = null;
   private running = false;
   private finalizedUpTo = 0;
+  /** hold to talk: null = not in use; results count only between press() and the end of release() */
+  private hold: { open: boolean; done: string; interim: string; releasedAt: number; lastResultAt: number; timer: number } | null = null;
 
   static supported(): boolean {
     return typeof window !== 'undefined' && ('webkitSpeechRecognition' in window || 'SpeechRecognition' in window);
   }
 
-  constructor(isEcho: EchoFilter, private lang = navigator.language || 'en-US') { super(isEcho); }
+  constructor(isEcho: EchoFilter, private lang = navigator.language || 'en-US', private track: () => MediaStreamTrack | null = () => null) { super(isEcho); }
 
   start() {
     if (this.running) return;
@@ -115,17 +120,28 @@ export class WebSpeechASR extends BaseAsr {
     this.finalizedUpTo = 0;
     rec.onresult = (e: any) => {
       let interim = '';
+      if (this.hold) {
+        const h = this.hold;
+        if (!h.open) { this.finalizedUpTo = e.results.length; return; }
+        for (let i = this.finalizedUpTo; i < e.results.length; i++) {
+          if (e.results[i].isFinal) { h.done += ` ${e.results[i][0].transcript}`; this.finalizedUpTo = i + 1; } else interim += e.results[i][0].transcript;
+        }
+        h.interim = interim;
+        h.lastResultAt = performance.now();
+        this.partial(fixName(this.heldText(), false));
+        return;
+      }
       for (let i = this.finalizedUpTo; i < e.results.length; i++) {
         const r = e.results[i];
         if (r.isFinal) {
-          if (interim) { this.partial(interim + ' ' + r[0].transcript); interim = ''; }
-          this.final((r[0].transcript as string));
+          if (interim) { this.partial(fixName(interim + ' ' + r[0].transcript, false)); interim = ''; }
+          this.final(fixName(r[0].transcript as string, true));
           this.finalizedUpTo = i + 1;
         } else {
           interim += r[0].transcript;
         }
       }
-      if (interim) this.partial(interim);
+      if (interim) this.partial(fixName(interim, false));
     };
     rec.onerror = (e: any) => {
       if (e.error !== 'no-speech' && e.error !== 'aborted') bus.emit('asr.error', { error: e.error });
@@ -134,12 +150,46 @@ export class WebSpeechASR extends BaseAsr {
       this.rec = null;
       if (this.running) setTimeout(() => { if (this.running) { this.running = false; this.start(); } }, 100);
     };
-    rec.start();
+    // Recognise the same microphone the voice detector hears (echo cancelled), not the system default.
+    // Browsers without support for this ignore the argument.
+    const track = this.track();
+    try { if (track?.readyState === 'live') rec.start(track); else rec.start(); } catch { rec.start(); }
     this.rec = rec;
+  }
+
+  private heldText() { return `${this.hold?.done ?? ''} ${this.hold?.interim ?? ''}`.replace(/\s+/g, ' ').trim(); }
+
+  holdMode(on: boolean) {
+    clearInterval(this.hold?.timer);
+    this.hold = on ? { open: false, done: '', interim: '', releasedAt: 0, lastResultAt: 0, timer: 0 } : null;
+  }
+
+  press() {
+    this.holdMode(true);
+    this.hold!.open = true;
+  }
+
+  /** The button was let go: give the recogniser a moment to catch up, then close the turn. */
+  release() {
+    const h = this.hold;
+    if (!h?.open || h.releasedAt) return;
+    h.releasedAt = performance.now();
+    h.timer = window.setInterval(() => {
+      const now = performance.now();
+      const text = this.heldText();
+      const settled = !!text && now - h.releasedAt > 400 && now - h.lastResultAt > 350;
+      if (!settled && now - h.releasedAt < 1300) return;
+      clearInterval(h.timer);
+      h.open = false;
+      if (text) this.final(fixName(text, true));
+      // start afresh, so that these words cannot appear in the next turn
+      if (this.rec) { this.rec.onresult = null; this.rec.abort(); }
+    }, 50);
   }
 
   stop() {
     this.running = false;
+    clearInterval(this.hold?.timer);
     this.rec?.stop();
     this.rec = null;
   }
@@ -161,6 +211,7 @@ export interface SimOptions {
 export class SimulatedASR extends BaseAsr {
   readonly name = 'simulated';
   opts: SimOptions = { wpm: 160, lagMs: 250, finalDelayMs: 900, emitVad: true, hangoverMs: 550 };
+  voiceEndsAt = 0;
   private timers: number[] = [];
   start() { /* nothing to start */ }
   stop() { this.cancel(); }
@@ -177,6 +228,7 @@ export class SimulatedASR extends BaseAsr {
     const words = text.trim().split(/\s+/);
     const spoken = opts.spokenMs ?? (words.length / o.wpm) * 60000;
     const per = spoken / words.length;
+    this.voiceEndsAt = performance.now() + spoken;
     if (o.emitVad) bus.emit('vad.start', { level: 0.2 });
     return new Promise((resolve) => {
       words.forEach((_, i) => {

@@ -7,13 +7,17 @@
  * with parameterised SQL. A rule-based extractor runs first so the common
  * patterns work with no API key and no latency.
  */
-import { chat, hasKey, config } from './openrouter.ts';
+import { canChat, chat, modelFor } from './openrouter.ts';
 import type { SocialWorldModel } from './memory.ts';
 
 export interface Extraction {
   selfName?: string | null;
   relationships: { name: string; relation: string }[];
   facts: { category: 'preference' | 'occupation' | 'interest' | 'life_event' | 'attribute'; text: string }[];
+  /** harmless things the speaker said about someone else, for when that person turns up */
+  others?: { name: string; text: string }[];
+  /** ids of stored facts this utterance makes untrue */
+  outdated?: string[];
 }
 
 const REL_WORDS = 'friend|best friend|boyfriend|girlfriend|partner|husband|wife|mother|mom|mum|father|dad|brother|sister|son|daughter|cousin|uncle|aunt|grandmother|grandma|grandfather|grandpa|colleague|coworker|classmate|roommate|flatmate|housemate|supervisor|boss|manager|teacher|lecturer|professor|tutor|student|mentor|neighbour|neighbor|teammate|lab mate|labmate';
@@ -67,19 +71,29 @@ const SYSTEM = `You extract durable social knowledge about the SPEAKER from one 
 Return JSON only: {"selfName": string|null, "relationships": [{"name": string, "relation": string}], "facts": [{"category": "preference"|"occupation"|"interest"|"life_event"|"attribute", "text": string}]}
 Rules:
 - selfName: only if the speaker states their own name.
-- relationships: only when a NAMED person is related to the speaker ("Sam is my friend" -> {"name":"Sam","relation":"FRIEND"}). Relation in UPPER_SNAKE_CASE from the other person's role (MOTHER, FRIEND, SUPERVISOR, CLASSMATE...). Never use pronouns or roles as names. No name -> no relationship.
+- relationships: only when a NAMED person is related to the speaker ("Sam is my friend" -> {"name":"Sam","relation":"FRIEND"}). Saying they know someone personally ("I know Aryan and Jimmy") makes each an ACQUAINTANCE; knowing of a celebrity, character or brand does not. Relation in UPPER_SNAKE_CASE from the other person's role (MOTHER, FRIEND, SUPERVISOR, CLASSMATE...). Never use pronouns or roles as names. No name -> no relationship.
 - facts: short third-person statements worth remembering across sessions (preferences, studies, job, interests, notable events like "Had an exam on robotics today"). Skip small talk, commands to the robot and transient states.
-- If nothing, return empty arrays.`;
+- Use GINNY's previous line only to understand short answers ("Yes, two cats" after "Do you have pets?" -> "Has two cats"). Extract only what the speaker said or confirmed.
+- others: friendly facts about a NAMED other person that they would be happy to hear repeated ("Tomas loves falconry" -> {"name":"Tomas","text":"Loves falconry"}): hobbies, job, studies, talents. GINNY may tell that person. Never include complaints, opinions about them, secrets, surprises, or anything about health, money, love life, conflict or private trouble.
+- KNOWN lists numbered facts already stored. Do not repeat them. If the speaker now contradicts or updates one, put its number in "outdated" and add the new fact.
+- If nothing, return empty arrays. Include "outdated": number[] and "others": [{"name": string, "text": string}] in the JSON.`;
 
-export async function llmExtract(text: string, signal?: AbortSignal): Promise<Extraction | null> {
-  if (!hasKey()) return null;
-  const raw = await chat([{ role: 'system', content: SYSTEM }, { role: 'user', content: text }], { model: config.extractModel, json: true, maxTokens: 300, temperature: 0, signal });
+export async function llmExtract(text: string, known: { id: string; text: string }[] = [], previous?: string, signal?: AbortSignal): Promise<Extraction | null> {
+  if (!canChat()) return null;
+  const user = [
+    known.length ? `KNOWN:\n${known.map((f, i) => `${i + 1}. ${f.text}`).join('\n')}` : '',
+    previous ? `GINNY's previous line: ${previous}` : '',
+    `SPEAKER: ${text}`,
+  ].filter(Boolean).join('\n\n');
+  const raw = await chat([{ role: 'system', content: SYSTEM }, { role: 'user', content: user }], { model: modelFor('extract'), json: true, maxTokens: 600, temperature: 0, signal });
   try {
     const j = JSON.parse(raw.replace(/^```(json)?|```$/g, '').trim());
     return {
       selfName: cleanName(j.selfName),
       relationships: Array.isArray(j.relationships) ? j.relationships.filter((r: any) => r?.name && r?.relation && cleanName(r.name)) : [],
       facts: Array.isArray(j.facts) ? j.facts.filter((f: any) => f?.text).slice(0, 6) : [],
+      others: Array.isArray(j.others) ? j.others.filter((o: any) => cleanName(o?.name) && typeof o?.text === 'string' && o.text.trim()).slice(0, 4) : [],
+      outdated: Array.isArray(j.outdated) ? j.outdated.map((n: unknown) => known[Number(n) - 1]?.id).filter(Boolean) : [],
     };
   } catch {
     return null;
@@ -88,11 +102,11 @@ export async function llmExtract(text: string, signal?: AbortSignal): Promise<Ex
 
 export interface ApplyResult { personId: string; renamed?: string; merged?: boolean; relationships: string[]; facts: string[]; source: 'rules' | 'llm' | 'rules+llm' }
 
-export async function extractAndApply(swm: SocialWorldModel, personId: string, text: string, useLlm = true): Promise<ApplyResult> {
+export async function extractAndApply(swm: SocialWorldModel, personId: string, text: string, useLlm = true, previous?: string): Promise<ApplyResult> {
   const rules = ruleExtract(text);
   let llm: Extraction | null = null;
   if (useLlm) {
-    try { llm = await llmExtract(text); } catch { llm = null; }
+    try { llm = await llmExtract(text, swm.factsOf(personId).slice(-60), previous); } catch (e) { console.warn(`learning from what was said failed: ${(e as Error).message.slice(0, 200)}`); }
   }
   const merged: Extraction = {
     selfName: llm?.selfName ?? rules.selfName ?? null,
@@ -114,9 +128,17 @@ export async function extractAndApply(swm: SocialWorldModel, personId: string, t
     swm.addRelationship(result.personId, rel.name, normRel(rel.relation), text);
     result.relationships.push(`${rel.name} is ${normRel(rel.relation)}`);
   }
+  // drop superseded facts only when something replaces them
+  if (llm?.outdated?.length && merged.facts.length) for (const id of llm.outdated) swm.deleteFact(id);
   for (const f of merged.facts) {
     const added = await swm.addFact(result.personId, f.category, f.text);
     if (added) result.facts.push(added.text);
+  }
+  // Second-hand knowledge: lets GINNY greet a newcomer with "Amara told me you love falconry".
+  const teller = swm.getPerson(result.personId)?.name;
+  for (const o of llm?.others ?? []) {
+    const other = swm.findByName(o.name);
+    if (other && other.id !== result.personId) await swm.addFact(other.id, 'attribute', `${o.text.trim().replace(/\.$/, '').slice(0, 200)} (${teller ? `${teller} said so` : 'someone said so'})`);
   }
   return result;
 }

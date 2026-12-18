@@ -1,5 +1,93 @@
 # Results
 
+## Second version (2026-12-18, MacBook, home connection)
+
+Measured with `npm run e2e` and `npm run voice`. Speech input is simulated (160 wpm, 250 ms
+recognition lag); models and voice are real. Small samples: treat as indicative.
+
+| Check | First version | Second version |
+|---|---|---|
+| Unit tests | 55/55 | 132/132 |
+| `e2e` (same machine, run side by side) | 16/17: failed *memory recall* | 17/17 in every run |
+| Reply text ready after end of speech, median of 8 e2e turns | 1371 ms (Haiku 5.5) | 1296 ms (Sonnet 5.5) |
+| Speculative reply used | 0/8 | 7/8 |
+| `voice` (real neural speech) | n/a | 17/17 in the last run |
+| End of speech until sound, median of 5 | not measured | 1.94 s [1.78 to 2.45]; the run before: 1.85 s |
+
+- Real Chrome, television-style speech around real questions (one run, virtual audio device): in
+  *Hold to talk* the recogniser received none of it; in *name* mode it was transcribed but ignored,
+  including "stop right there" while she was talking. A real television was not tested.
+- Real Chrome with Web Speech, synthetic speaker through a virtual audio device (one run of six
+  lines): ignored talk before her name was used, answered, paused and resumed around unrelated
+  talk, stopped on "Ginny, stop", answered a follow-up without her name, danced and told a joke.
+  Sound started roughly 2 to 3.3 s after the speaker finished.
+- The neural voice adds about 0.5 to 0.7 s that the browser voice does not need.
+- Speculation never ran in time before because typed speech reported silence only after the VAD
+  hangover. The simulator now reports when the voice stops, as a microphone does, so part of the
+  gain applies to typed input only.
+- Opening connections early saves about 80 ms per call in isolation (466 vs 545 ms median, 5
+  runs), but made no measurable difference to the end-to-end figure.
+- The recall failure was a bug: the last few messages of an earlier session were excluded from
+  retrieval as "recent" and then dropped from the prompt once a conversation was under way.
+
+The old version's browser voice has no comparable figure here: it was not measured with real audio.
+Everything below is from the first version and has not been re-run.
+
+## On a ChatGPT Plus plan (2026-12-18)
+
+No OpenRouter key: built-in browser voice, memory search by word matching.
+
+| Check | Result |
+|---|---|
+| `e2e` | 17/17 |
+| `voice` | 16/16, mouth check skipped (needs the neural voice) |
+| `people` | all pass, the same scores as with OpenRouter |
+| Background talk during a story / real reactions (gpt-6.2-sol, one run) | 6/6 ignored / 6/6 answered |
+| First word, one request at a time | 1.2 to 1.4 s |
+| End of speech until sound, median of 5, `voice` suite (several sessions at once) | 1.9 to 3.5 s over four runs |
+
+First word in conversation, four questions per model, all models at once: gpt-6.2-sol 1.1 to 1.6 s,
+gpt-6.1-terra 1.0 to 1.8 s, gpt-6.3-astra 1.9 to 2.7 s, gpt-6-luna 0.9 to 6.1 s. Live chat uses sol,
+background thinking the top model, learning facts and web search luna. With about nine sessions at
+once replies took 10 s or more, so run the suites one at a time on a plan. All testing together used
+roughly 25% of one five-hour Plus allowance.
+
+## People: memory and faces (2026-12-18)
+
+All people are invented by AI; nobody real was used.
+
+**Memory** (`npm run people`, 12 people in 6 pairs, one run after the fix)
+
+| Check | Before | After |
+|---|---|---|
+| Knows who told her about a newcomer | 6/6 | 6/6 |
+| Knows what she was told about them | 0/6 | 6/6 |
+| Recalls a personal fact in a later session | 12/12 | 12/12 |
+| Uses the new fact after a change | 6/6 | 6/6 |
+| One record per person (including Maya and Mia) | 12/12 | 12/12 |
+
+`npm run memory-scale`: 20/20 old facts found by paraphrased questions among 14,000 messages;
+the search took 76 ms (median) and 279 ms (slowest), without network and model time. The filler is
+synthetic and simple, which makes this easier than a real long history.
+
+**Faces** (`npm run faces`, 10 enrolled from one photo each, 4 strangers, 6 photos per person)
+
+| Check | Result |
+|---|---|
+| Face found | 84/84 photos (old detector setting: 75/84) |
+| Enrolled person recognised in new photos | 50/50 |
+| Enrolled people confused with each other | 0/50 |
+| Strangers matched to an enrolled person | **14/20** |
+
+Same-person distances were 0.21 to 0.42 and the closest stranger was 0.27, so no threshold fixes
+this. The strangers were written to resemble enrolled people, and image generators tend to draw
+similar faces, so the rate among random people should be lower; it was not measured. All 14 were
+women of South Asian, East Asian or West African descent, but the sample is too small to separate
+the recogniser's bias from the generator's. Hence the confirmation question. A look-alike
+who lies ("yes, that's me"), or anyone who gives someone else's name, still gets in.
+
+# First version
+
 Measured on 2026-12-17 in a cloud Linux container (no GPU), headless Chromium 1.63
 (Playwright), server on the same machine, OpenRouter reached through an HTTPS proxy.
 Treat absolute numbers as indicative: a laptop on a home connection will differ by a few
