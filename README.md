@@ -27,6 +27,7 @@ around continuous, incremental processing instead of ARIS's
 | **Tools** | Live web lookup, spoken reminders, "remember this", and search over everything you ever told her. |
 | **Sees** | Off by default. With **Let GINNY see** on, one camera photo goes with each thing you say. |
 | **Invents movements** | "Do a chicken dance": the model choreographs joint keyframes, which are validated and clamped. |
+| **Your ChatGPT plan** | Settings > Continue with ChatGPT: conversation, thinking, web search and learning facts use your plan instead of OpenRouter credit. Voice, Whisper and search by meaning still need an OpenRouter key; without one she uses the built-in voice and word matching. |
 | **Checks who you are** | A face only suggests a name. She asks "is that you, Lin?" and opens that person's memories once they agree. |
 | **Passes on news** | Remembers harmless things people say about each other ("Amara told me you love falconry"), never complaints, secrets or private matters. |
 | **Listening modes** | *Hold to talk* (default: button or spacebar, best with a television on), *When I say "Ginny"*, or *Everything* for a quiet room. In hold mode the microphone is muted unless you are holding the button. |
@@ -98,7 +99,7 @@ memory recall.
 ## Tests and measurements
 
 ```bash
-npm test          # 132 unit tests: intent engine, memory, turn-taking, tools, hedging
+npm test          # 144 unit tests: intent engine, memory, turn-taking, tools, hedging
 ```
 
 ```bash

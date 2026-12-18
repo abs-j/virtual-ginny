@@ -401,7 +401,7 @@ export class RealtimeMode {
           if (ev.tool) { run.tools.push(ev.tool); run.onTool?.(ev.tool); }
         }
       } catch (e) {
-        if (!run.controller.signal.aborted) { run.error = (e as Error).message; bus.emit('log', { level: 'error', msg: `LLM: ${run.error}` }); }
+        if (!run.controller.signal.aborted) { run.error = (e as Error).message; bus.emit('log', { level: 'error', msg: `LLM: ${run.error}` }); bus.emit('llm.failed', { message: run.error }); }
       } finally {
         run.done = true;
         run.onDone?.();
@@ -473,7 +473,7 @@ export class RealtimeMode {
           const heard = this.ctx.speaker.speaking ? this.ctx.speaker.heard : '';
           this.remember(userText, heard ? `${heard} ... (interrupted)` : '', silent);
         } else if (!run.error) this.remember(userText, spoken.trim(), silent);
-        else if (!spoken.trim() && !held) this.ctx.speaker.say('Sorry, I lost my train of thought for a second. Could you say that again?');
+        else if (!spoken.trim() && !held) this.ctx.speaker.say(/usage limit/.test(run.error) ? 'I have reached the limit of your ChatGPT plan for now. You can check it in ChatGPT settings.' : 'Sorry, I lost my train of thought for a second. Could you say that again?');
         this.publish(m);
         resolve();
       };
@@ -606,7 +606,7 @@ export class RealtimeMode {
   /** No API key: still acknowledge actions so the embodiment demo works offline. */
   private offlineReply(text: string, u: UtteranceState) {
     const acts = u.startedActions;
-    const reply = acts.length ? `Okay, ${acts.map((a) => a.replace(/_/g, ' ')).join(' and ')}!` : 'I heard you, but my language model is offline. Add an OpenRouter key to chat with me.';
+    const reply = acts.length ? `Okay, ${acts.map((a) => a.replace(/_/g, ' ')).join(' and ')}!` : 'I heard you, but my language model is offline. Connect ChatGPT in Settings to chat with me.';
     u.metrics.ttsRequest = performance.now();
     this.lastRespondedMetrics = u.metrics;
     this.ctx.robot.setState('speaking');

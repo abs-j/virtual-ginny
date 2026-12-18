@@ -38,6 +38,7 @@ export interface Events {
   'action.conditional_removed': { id: string; reason: string };
   'memory.retrieved': { query: string; result: unknown; ms: number; partial: boolean };
   'memory.updated': { summary: string };
+  'llm.failed': { message: string };
   'identity.rejected': { personId: string };
   'speaker.changed': { personId: string; name: string | null; via: string };
   'faces': { tracks: FaceTrack[]; ms: number };

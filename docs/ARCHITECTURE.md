@@ -178,6 +178,10 @@ directly, so stages overlap in time.
   user or a television. *Hold to talk* disables the audio track unless the button is held, so the
   recogniser gets silence too, and letting go ends the turn. *Name* ignores every sentence without
   her name, even mid-conversation. *Everything* uses the rules below. Typed input is unaffected.
+- **ChatGPT plan** (`server/chatgpt.ts`): OpenAI's Sign in with ChatGPT for locally hosted open-source
+  apps, calling the Responses API directly. Models are named `chatgpt/<slug>`; `modelFor()` picks one
+  per job. Tokens live in `~/.config/virtual-ginny/chatgpt.json` (owner-only), never in the browser.
+  Billing never switches to OpenRouter by itself: the person picks an OpenRouter model in Settings.
 - **Identity** (`Ctx.candidate`): a face match is a guess. The visitor stays an anonymous guest, whose
   memory is empty, until `identityAnswer` hears a yes; then the guest is merged into that person.
   An unknown face replacing a recognised one starts a new guest after 2 s.

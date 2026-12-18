@@ -20,6 +20,9 @@ need speaker verification (with consent, as for faces).
 **People tests** (`faces`, `people`, `memory-scale`): see RESULTS.md. Open: the face model confuses
 look-alikes. A stronger one (ArcFace type) would help; check its licence and download size.
 
+**ChatGPT plan:** built and tested against a fake OpenAI. Next: the user signs in (Settings), then run
+`voice` and `e2e` on the plan and compare speed and quality of the models.
+
 **Not verified:** a person speaking in a real room (echo of the neural voice without headphones
 especially), real faces for recognition and greetings, and the `bench` comparison with the new models.
 

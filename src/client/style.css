@@ -118,3 +118,13 @@ dialog menu { display: flex; justify-content: flex-end; gap: 8px; padding: 0; }
 .talk { width: 100%; padding: 14px; font-size: 1.05em; touch-action: none; user-select: none; }
 .talk.on { background: #1f8a5b; border-color: #3ddc97; }
 .talk[hidden] { display: none; }
+
+.plan { display: flex; align-items: center; gap: 14px; flex-basis: 100%; }
+.plan[hidden], .plan-note[hidden] { display: none; }
+.plan a, .plan-note a, #plan-welcome a { color: var(--accent); }
+.plan a.siwc { background: #000; color: #fff; border: 1px solid #555; border-radius: 999px; padding: 8px 18px; text-decoration: none; font-weight: 600; white-space: nowrap; }
+.plan a.siwc:hover, .plan a.siwc:focus-visible { border-color: #fff; }
+.plan-note { font-size: 12px; opacity: .85; margin-top: 6px; }
+.plan-note.bad span { color: var(--bad); }
+#plan-welcome { background: var(--panel2); color: inherit; border: 1px solid var(--line); border-radius: 14px; max-width: 420px; padding: 22px; }
+#plan-welcome::backdrop { background: rgb(0 0 0 / .6); }

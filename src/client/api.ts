@@ -18,7 +18,7 @@ async function json<T>(r: Response): Promise<T> {
 }
 
 export const api = {
-  health: () => fetch('/api/health').then((r) => json<{ ok: boolean; llm: boolean; models: Record<string, string>; allowedModels: string[]; voices: { id: string; label: string }[]; voice: string; webSearch: boolean }>(r)),
+  health: () => fetch('/api/health').then((r) => json<{ ok: boolean; llm: boolean; models: Record<string, string>; speech: boolean; allowedModels: { id: string; label: string }[]; chatgpt: { connected: boolean; email: string | null; problem: string | null }; voices: { id: string; label: string }[]; voice: string; webSearch: boolean }>(r)),
 
   chat: (messages: ChatMsg[], opts: { model?: string; maxTokens?: number; json?: boolean; temperature?: number } = {}) =>
     fetch('/api/chat', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ messages, ...opts }) }).then((r) => json<{ text: string; ms: number }>(r)),

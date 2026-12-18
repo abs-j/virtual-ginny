@@ -377,20 +377,53 @@ const lang = $<HTMLInputElement>('set-lang');
 lang.value = settings_lang();
 lang.onchange = () => localStorage.setItem('ginny.lang', lang.value);
 
+// ------------------------------------------------------------------ model and ChatGPT plan
+type Health = Awaited<ReturnType<typeof api.health>>;
+let planConnected: boolean | null = null;
+function showHealth(h: Health) {
+  ctx.llmAvailable = h.llm;
+  const { connected, email, problem } = h.chatgpt;
+  const justConnected = planConnected === false && connected;
+  if (justConnected || !h.allowedModels.some((m) => m.id === settings.model)) { settings.model = h.models.chat; if (justConnected) saveSettings(); }
+  planConnected = connected;
+  const sel = $<HTMLSelectElement>('set-model');
+  sel.replaceChildren(...h.allowedModels.map((m) => new Option(m.label, m.id, false, m.id === settings.model)));
+  $('plan-off').hidden = connected;
+  $('plan-on').hidden = !connected;
+  $('plan-email').textContent = email ?? '';
+  const note = $('plan-note');
+  const using = connected && settings.model.startsWith('chatgpt/');
+  note.hidden = !using && !problem;
+  note.classList.toggle('bad', !!problem);
+  note.querySelector('span')!.textContent = problem ?? 'Using ChatGPT plan';
+  if (justConnected && !localStorage.getItem('ginny.planWelcome')) { localStorage.setItem('ginny.planWelcome', '1'); $<HTMLDialogElement>('plan-welcome').showModal(); }
+}
+const refreshHealth = () => api.health().then(showHealth).catch(() => undefined);
+let planPoll = 0;
+$('plan-connect').onclick = () => {
+  clearInterval(planPoll);
+  const until = Date.now() + 15 * 60_000;
+  planPoll = window.setInterval(() => { if (planConnected || Date.now() > until) clearInterval(planPoll); else void refreshHealth(); }, 2000);
+};
+window.addEventListener('focus', () => void refreshHealth());
+$('plan-signout').onclick = async () => {
+  const r = await fetch('/api/chatgpt/signout', { method: 'POST' }).then((x) => x.json()).catch(() => ({ confirmed: false }));
+  await refreshHealth();
+  if (!r.confirmed) alert('Signed out here, but OpenAI did not confirm it. You can also disconnect Virtual GINNY in ChatGPT settings.');
+};
+bus.on('llm.failed', () => void refreshHealth());
+
 // ------------------------------------------------------------------ status
 async function init() {
   try {
     const h = await api.health();
-    ctx.llmAvailable = h.llm;
-    speaker.neuralAvailable = h.llm;
+    speaker.neuralAvailable = h.speech;
     const vs = $<HTMLSelectElement>('set-voice');
     vs.innerHTML = [...h.voices, { id: 'browser', label: 'Built-in (free)' }].map((v) => `<option value="${v.id}" ${v.id === settings.voice ? 'selected' : ''}>${v.label}</option>`).join('');
     vs.onchange = () => { settings.voice = speaker.voice = vs.value; saveSettings(); speaker.cancel(); speaker.say('Hi! This is how I sound now.'); };
-    const sel = $<HTMLSelectElement>('set-model');
-    sel.innerHTML = h.allowedModels.map((m) => `<option ${m === settings.model ? 'selected' : ''}>${m}</option>`).join('');
-    if (!h.allowedModels.includes(settings.model)) settings.model = h.models.chat;
-    sel.onchange = () => { settings.model = sel.value; saveSettings(); };
-    if (!h.llm) bus.emit('log', { level: 'warn', msg: 'No OPENROUTER_API_KEY on the server: actions and memory work, conversation is offline.' });
+    $<HTMLSelectElement>('set-model').onchange = (e) => { settings.model = (e.target as HTMLSelectElement).value; saveSettings(); showHealth(h); };
+    showHealth(h);
+    if (!h.llm) bus.emit('log', { level: 'warn', msg: 'No ChatGPT plan or OpenRouter key: actions and memory work, conversation is offline.' });
   } catch {
     bus.emit('log', { level: 'error', msg: 'Server not reachable' });
   }

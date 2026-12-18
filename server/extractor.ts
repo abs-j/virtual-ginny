@@ -7,7 +7,7 @@
  * with parameterised SQL. A rule-based extractor runs first so the common
  * patterns work with no API key and no latency.
  */
-import { chat, hasKey, config } from './openrouter.ts';
+import { canChat, chat, modelFor } from './openrouter.ts';
 import type { SocialWorldModel } from './memory.ts';
 
 export interface Extraction {
@@ -79,13 +79,13 @@ Rules:
 - If nothing, return empty arrays. Include "outdated": number[] and "others": [{"name": string, "text": string}] in the JSON.`;
 
 export async function llmExtract(text: string, known: { id: string; text: string }[] = [], previous?: string, signal?: AbortSignal): Promise<Extraction | null> {
-  if (!hasKey()) return null;
+  if (!canChat()) return null;
   const user = [
     known.length ? `KNOWN:\n${known.map((f, i) => `${i + 1}. ${f.text}`).join('\n')}` : '',
     previous ? `GINNY's previous line: ${previous}` : '',
     `SPEAKER: ${text}`,
   ].filter(Boolean).join('\n\n');
-  const raw = await chat([{ role: 'system', content: SYSTEM }, { role: 'user', content: user }], { model: config.extractModel, json: true, maxTokens: 600, temperature: 0, signal });
+  const raw = await chat([{ role: 'system', content: SYSTEM }, { role: 'user', content: user }], { model: modelFor('extract'), json: true, maxTokens: 600, temperature: 0, signal });
   try {
     const j = JSON.parse(raw.replace(/^```(json)?|```$/g, '').trim());
     return {

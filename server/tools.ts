@@ -6,7 +6,8 @@
  * *forwarded* here: the browser applies them once it commits to the reply.
  * Read-only tools run on the server straight away.
  */
-import { chatStream, config, searchWeb, type ToolCall } from './openrouter.ts';
+import { chatStream, config, modelFor, searchWeb, type ToolCall } from './openrouter.ts';
+import { isPlanModel } from './chatgpt.ts';
 import type { SocialWorldModel } from './memory.ts';
 import { JOINT_LIMITS, cleanKeyframes } from '../src/shared/movement.ts';
 
@@ -85,8 +86,10 @@ export async function thinkDeeper(swm: SocialWorldModel, task: string, context: 
     `Today is ${new Date().toDateString()}.`,
     facts.length ? `Known about the person: ${facts.join('; ')}.` : '',
   ].filter(Boolean).join('\n');
+  const model = modelFor('deep');
+  const search = isPlanModel(model) ? { type: 'web_search' } : WEB_SEARCH;
   let out = '';
-  for await (const ev of chatStream([{ role: 'system', content: system }, { role: 'user', content: `Recent conversation:\n${context || '(none)'}\n\nTask: ${task}` }], { model: config.deepModel, effort: 'medium', maxTokens: 900, tools: config.webSearch ? [WEB_SEARCH] : undefined, signal })) out += ev.d ?? '';
+  for await (const ev of chatStream([{ role: 'system', content: system }, { role: 'user', content: `Recent conversation:\n${context || '(none)'}\n\nTask: ${task}` }], { model, effort: 'medium', maxTokens: 900, tools: config.webSearch ? [search] : undefined, signal })) out += ev.d ?? '';
   if (!out.trim()) throw new Error('no answer');
   return out.trim();
 }
