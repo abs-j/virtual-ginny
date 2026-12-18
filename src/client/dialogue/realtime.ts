@@ -15,10 +15,12 @@
  *   user speech while GINNY talks ──► pause speech; real words ──► cancel (barge-in)
  */
 import { bus } from '../bus';
-import { api, type Retrieval } from '../api';
+import { api, type Retrieval, type ToolEvent } from '../api';
+import { looksUnfinished } from '../../shared/turn';
+import { cleanKeyframes } from '../../shared/movement';
 import { IncrementalIntentTracker, parseUtterance, ACTIONS, type ActionName, type IntentEvent } from '../../shared/intent';
 import { derive, type TurnMetrics } from '../metrics';
-import { buildMessages, describeCondition, EXPRESSIONS, TagParser, type Ctx } from './context';
+import { buildMessages, describeCondition, EXPRESSIONS, replyOpening, TagParser, type Ctx } from './context';
 import type { Expression } from '../robot/robot';
 
 const norm = (s: string) => s.toLowerCase().replace(/[^a-z0-9' ]/g, ' ').replace(/\s+/g, ' ').trim();
@@ -30,6 +32,8 @@ interface LlmRun {
   text: string;
   controller: AbortController;
   deltas: string[];
+  tools: ToolEvent[];
+  onTool: ((t: ToolEvent) => void) | null;
   done: boolean;
   error: string | null;
   requestAt: number;
@@ -138,6 +142,8 @@ export class RealtimeMode {
   }
 
   private lastVoiceEnd = 0;
+  private lastNod = 0;
+  private lastWarm = 0;
 
   // ------------------------------------------------------------------ ASR events
 
@@ -221,7 +227,7 @@ export class RealtimeMode {
       run = spec;
       m.speculativeHit = true;
     } else {
-      if (spec) { spec.controller.abort(); bus.emit('llm.aborted', { turnId: spec.turnId, reason: 'speculation mismatch' }); }
+      if (spec) { spec.controller.abort(); this.ctx.speaker.dropPreload(); bus.emit('llm.aborted', { turnId: spec.turnId, reason: 'speculation mismatch' }); }
       m.speculativeHit = false;
       run = this.startLlm(text, memory, false, u.startedActions);
     }
@@ -255,17 +261,25 @@ export class RealtimeMode {
     // early endpoint: VAD says the user stopped and no new words for 150 ms (or 600 ms at most)
     if (this.endpointPendingSince !== null) {
       if (this.speechActive) this.endpointPendingSince = null;
+      // mid-thought ("I went to the..."): give the person time to continue
+      else if (now - this.endpointPendingSince < 1100 && looksUnfinished(this.ctx.asr.currentText())) { /* keep waiting */ }
       else if (now - this.lastPartialAt >= 150 || now - this.endpointPendingSince > 600) {
         this.endpointPendingSince = null;
         if (this.ctx.asr.currentText()) this.ctx.asr.forceEndpoint();
       }
     }
+    if (this.speechActive && this.ctx.llmAvailable && now - this.lastWarm > 3500) { this.lastWarm = now; api.warm(); }
+    // nod now and then at natural pauses while someone tells a longer story
+    if (this.speechActive && !this.ctx.speaker.speaking && now - this.lastPartialAt > 220 && now - this.lastPartialAt < 400) {
+      const words = this.ctx.asr.currentText().split(' ').length;
+      if (words >= 12 && now - this.lastNod > 4500) { this.lastNod = now; this.ctx.robot.listeningNod(); }
+    }
     if (!this.ctx.settings.speculative || !this.ctx.llmAvailable) return;
     const text = this.ctx.asr.currentText();
     if (!text || text.split(' ').length < 3) return;
     // speculate only in a pause: the microphone has been quiet for a moment
-    const sinceVoice = this.ctx.mic ? now - this.ctx.mic.lastVoiceAt : this.speechActive ? 0 : now - this.lastPartialAt;
-    if (now - this.lastPartialAt < 220 || sinceVoice < 220) return;
+    const sinceVoice = this.ctx.mic ? now - this.ctx.mic.lastVoiceAt : now - (this.ctx.asr.voiceEndsAt ?? this.lastPartialAt);
+    if (now - this.lastPartialAt < 160 || sinceVoice < 160 || looksUnfinished(text)) return;
     if (this.speculative && norm(this.speculative.text) === norm(text)) return;
     const parsed = parseUtterance(text);
     if (!parsed.addressed && !this.engaged()) return;
@@ -279,6 +293,7 @@ export class RealtimeMode {
     this.speculative.controller.abort();
     bus.emit('llm.aborted', { turnId: this.speculative.turnId, reason });
     this.speculative = null;
+    this.ctx.speaker.dropPreload();
   }
 
   private startPrefetch(query: string, partial: boolean) {
@@ -310,8 +325,8 @@ export class RealtimeMode {
 
   // ------------------------------------------------------------------ LLM
 
-  private startLlm(text: string, memory: Retrieval | null, speculative: boolean, startedNow: string[]): LlmRun {
-    const run: LlmRun = { turnId: ++turnSeq, text, controller: new AbortController(), deltas: [], done: false, error: null, requestAt: performance.now(), firstTokenAt: null, serverTtftMs: null, sink: null, onDone: null, memory };
+  private startLlm(text: string, memory: Retrieval | null, speculative: boolean, startedNow: string[], tools: true | 'none' = true): LlmRun {
+    const run: LlmRun = { turnId: ++turnSeq, text, controller: new AbortController(), deltas: [], tools: [], onTool: null, done: false, error: null, requestAt: performance.now(), firstTokenAt: null, serverTtftMs: null, sink: null, onDone: null, memory };
     const notes: string[] = [];
     if (startedNow.length) notes.push(`While the person was still speaking you already started: ${startedNow.join(', ')}.`);
     const unsupported = this.ctx.scheduler.pendingConditionals.filter((c) => c.condition.type === 'unsupported');
@@ -319,15 +334,21 @@ export class RealtimeMode {
     const messages = buildMessages({ userText: text, memory, ctx: this.ctx, startedNow, notes });
     bus.emit('llm.request', { turnId: run.turnId, speculative, text });
     (async () => {
+      let warm = !speculative; // prepare the voice for the opening words of a speculative reply
       try {
-        for await (const ev of api.chatStream(messages, { model: this.ctx.settings.model, maxTokens: this.ctx.settings.maxTokens, signal: run.controller.signal })) {
+        for await (const ev of api.chatStream(messages, { model: this.ctx.settings.model, maxTokens: this.ctx.settings.maxTokens, signal: run.controller.signal, tools, personId: this.ctx.personId })) {
           if (ev.error) throw new Error(ev.error);
           if (ev.ttft !== undefined) run.serverTtftMs = Math.round(ev.ttft);
           if (ev.d) {
             if (run.firstTokenAt === null) { run.firstTokenAt = performance.now(); bus.emit('llm.first_token', { turnId: run.turnId, ms: run.firstTokenAt - run.requestAt }); }
             run.deltas.push(ev.d);
             run.sink?.(ev.d);
+            if (!warm && !run.sink) {
+              const o = replyOpening(run.deltas.join(''));
+              if (o) { warm = true; this.ctx.speaker.preload(o.text, o.emotion); }
+            }
           }
+          if (ev.tool) { run.tools.push(ev.tool); run.onTool?.(ev.tool); }
         }
       } catch (e) {
         if (!run.controller.signal.aborted) { run.error = (e as Error).message; bus.emit('log', { level: 'error', msg: `LLM: ${run.error}` }); }
@@ -339,13 +360,18 @@ export class RealtimeMode {
     return run;
   }
 
-  private consume(run: LlmRun, m: TurnMetrics, userText: string): Promise<void> {
+  private consume(run: LlmRun, m: TurnMetrics, userText: string | null): Promise<void> {
     return new Promise((resolve) => {
       let full = '';
       let spoken = '';
       let silent = false;
       const tags = new TagParser(
-        (tag) => this.onTag(tag, () => { silent = true; }),
+        (tag) => {
+          if (tag === 'silent' || tag === 'stop') { this.onTag(tag, () => { silent = true; }); return; }
+          if ((EXPRESSIONS as readonly string[]).includes(tag)) this.ctx.speaker.setEmotion(tag);
+          // move and emote in time with the words, not when the model wrote them
+          this.ctx.speaker.mark(() => this.onTag(tag, () => undefined));
+        },
         (t) => {
           spoken += t;
           if (silent) return;
@@ -366,20 +392,98 @@ export class RealtimeMode {
         finished = true;
         if (this.responding === run) this.responding = null;
         tags.end();
-        if (!silent) this.ctx.speaker.flush();
+        if (!silent && !run.controller.signal.aborted) this.ctx.speaker.flush();
         m.llmDone = performance.now();
         bus.emit('llm.done', { turnId: run.turnId, text: full, ms: m.llmDone - run.requestAt });
         if (!this.ctx.speaker.speaking) this.ctx.robot.setState('idle');
-        if (!run.controller.signal.aborted && !run.error) this.remember(userText, spoken.trim(), silent);
+        if (run.controller.signal.aborted) {
+          // keep what was said so the conversation still makes sense after an interruption
+          const heard = this.ctx.speaker.speaking ? this.ctx.speaker.heard : '';
+          this.remember(userText, heard ? `${heard} ... (interrupted)` : '', silent);
+        } else if (!run.error) this.remember(userText, spoken.trim(), silent);
+        else if (!spoken.trim()) this.ctx.speaker.say('Sorry, I lost my train of thought for a second. Could you say that again?');
         this.publish(m);
         resolve();
       };
       // replay what the speculative run already produced
       for (const d of run.deltas) sink(d);
+      run.onTool = (t) => this.applyTool(t);
+      for (const t of run.tools) this.applyTool(t);
       if (run.done) { finish(); return; }
       run.sink = sink;
       run.onDone = finish;
     });
+  }
+
+  /** Side effects requested by the model; only called for replies that are actually used. */
+  private applyTool(t: ToolEvent) {
+    bus.emit('tool.used', { name: t.name, args: t.args });
+    const text = String(t.args.text ?? '');
+    if (t.name === 'set_reminder') this.ctx.reminders?.add(Number(t.args.seconds), text, this.ctx.personId);
+    if (t.name === 'invent_movement') {
+      const keyframes = cleanKeyframes(t.args.keyframes);
+      const loop = keyframes.length ? keyframes[keyframes.length - 1].t : 0;
+      if (loop > 0) {
+        const repeat = Math.max(1, Math.min(8, Math.round(Number(t.args.repeat) || 1)));
+        this.ctx.scheduler.start('custom', { name: String(t.args.name ?? 'custom'), keyframes, duration: Math.min(20, loop * repeat) }, 'llm');
+      }
+    }
+    if (t.name === 'think_deeper') void this.thinkDeeper(String(t.args.task ?? ''));
+    if (t.name === 'remember') {
+      void api.addFact(this.ctx.personId, text).then(() => bus.emit('memory.updated', { summary: `asked to remember: ${text}` }))
+        .catch((e) => bus.emit('log', { level: 'error', msg: `could not save "${text}": ${(e as Error).message}` }));
+    }
+  }
+
+  /**
+   * Slow thinking on its own path: a stronger model works while the conversation
+   * carries on, and GINNY brings up the answer at the next gap.
+   */
+  private async thinkDeeper(task: string) {
+    if (!task || this.ctx.background.has(task) || this.ctx.background.size >= 3) return;
+    const { background, history, personId } = this.ctx;
+    background.add(task);
+    const context = history.slice(-12).map((h) => `${h.role === 'user' ? 'Person' : 'GINNY'}: ${typeof h.content === 'string' ? h.content : ''}`).join('\n');
+    let result: string;
+    try {
+      const r = await api.think(task, context, personId);
+      result = r.text;
+      bus.emit('log', { level: 'info', msg: `background thinking finished in ${Math.round(r.ms / 100) / 10} s: ${task}` });
+    } catch (e) {
+      bus.emit('log', { level: 'error', msg: `background thinking failed: ${(e as Error).message}` });
+      result = '';
+    }
+    background.delete(task);
+    if (this.ctx.personId !== personId) return; // someone else is here now: keep it private
+    await this.initiate(result
+      ? `Your deeper thinking on "${task}" is done. Findings:\n${result}\nTell them the key points naturally; up to five sentences is fine here, and offer more detail.`
+      : `Your deeper thinking on "${task}" failed. Say so honestly and offer to try again.`, result ? null : 'Sorry, I could not work that one out.', 180000);
+  }
+
+  /**
+   * GINNY speaks first (greeting, reminder). Waits for a gap in the conversation.
+   * Returns false if she could not say it before `patienceMs` ran out.
+   */
+  async initiate(instruction: string, fallback: string | null, patienceMs = 20000): Promise<boolean> {
+    const deadline = performance.now() + patienceMs;
+    const busy = () => this.speechActive || !!this.responding || this.ctx.speaker.speaking || !!this.ctx.asr.currentText();
+    while (busy()) {
+      if (performance.now() > deadline) return false;
+      await new Promise((r) => setTimeout(r, 300));
+    }
+    if (!this.enabled || !this.ctx.llmAvailable) {
+      if (fallback) this.ctx.speaker.say(fallback);
+      return !!fallback;
+    }
+    const memory = await api.retrieve(this.ctx.personId, instruction).catch(() => null);
+    if (busy()) return this.initiate(instruction, fallback, deadline - performance.now());
+    this.ctx.lastInteraction = performance.now();
+    const run = this.startLlm(`(Nobody has spoken. ${instruction} Speak first${instruction.includes('Findings:') ? '' : ', in one or two short sentences'}.)`, memory, false, [], 'none');
+    const m: TurnMetrics = { turnId: run.turnId, mode: 'realtime', text: '(GINNY spoke first)', scenario: 'proactive' };
+    this.responding = run;
+    this.lastRespondedMetrics = m;
+    await this.consume(run, m, null);
+    return true;
   }
 
   private onTag(tag: string, silence: () => void) {
@@ -391,17 +495,21 @@ export class RealtimeMode {
   }
 
   /** Persist the exchange and update the Social World Model in the background. */
-  private remember(userText: string, reply: string, silent: boolean) {
+  private remember(userText: string | null, reply: string, silent: boolean) {
     const ctx = this.ctx;
-    ctx.history.push({ role: 'user', content: userText });
+    const last = [...ctx.history].reverse().find((h) => h.role === 'assistant')?.content;
+    const previous = typeof last === 'string' ? last : undefined;
+    // a chat must start with a user turn, so note why GINNY spoke first
+    ctx.history.push({ role: 'user', content: userText ?? '(You spoke first.)' });
     if (!silent && reply) ctx.history.push({ role: 'assistant', content: reply });
-    if (ctx.history.length > 40) ctx.history.splice(0, ctx.history.length - 40);
+    if (ctx.history.length > 60) ctx.history.splice(0, ctx.history.length - 60);
     const pid = ctx.personId;
     void (async () => {
       try {
-        await api.addMessage(pid, ctx.sessionId, 'user', userText);
+        if (userText) await api.addMessage(pid, ctx.sessionId, 'user', userText);
         if (!silent && reply) await api.addMessage(pid, ctx.sessionId, 'assistant', reply);
-        const ex = await api.extract(pid, userText);
+        if (!userText) return;
+        const ex = await api.extract(pid, userText, previous);
         if (ex.personId !== ctx.personId && pid === ctx.personId) {
           ctx.personId = ex.personId;
           ctx.personName = ex.renamed ?? ctx.personName;
@@ -434,6 +542,11 @@ export class RealtimeMode {
   // ------------------------------------------------------------------ interruption
 
   interrupt(reason: string) {
+    if (!this.responding && this.ctx.speaker.speaking) {
+      // the reply was complete but not fully spoken: remember only what was heard
+      const last = this.ctx.history[this.ctx.history.length - 1];
+      if (last?.role === 'assistant') last.content = `${this.ctx.speaker.heard} ... (interrupted)`;
+    }
     if (this.responding) {
       this.responding.controller.abort();
       bus.emit('llm.aborted', { turnId: this.responding.turnId, reason });

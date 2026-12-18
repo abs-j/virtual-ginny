@@ -16,12 +16,15 @@
       <div class="controls">
         <button id="btn-mic" class="primary">Start microphone</button>
         <button id="btn-cam">Start camera</button>
+        <button id="btn-vision" aria-pressed="false" disabled title="Sends one camera photo with each thing you say to the AI model, so GINNY can talk about what she sees. Start the camera first.">Let GINNY see</button>
         <button id="btn-settings" aria-expanded="false">Settings</button>
       </div>
     </header>
 
     <section id="settings" class="settings" hidden>
       <label>Model <select id="set-model"></select></label>
+      <label>Voice <select id="set-voice"></select></label>
+      <label><input type="checkbox" id="set-proactive" checked /> Greet people she recognises</label>
       <label><input type="checkbox" id="set-spec" checked /> Speculative LLM start</label>
       <label><input type="checkbox" id="set-early" checked /> Early endpointing</label>
       <label><input type="checkbox" id="set-prefetch" checked /> Memory prefetch while speaking</label>

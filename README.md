@@ -22,6 +22,12 @@ around continuous, incremental processing instead of ARIS's
 | **Acts before you finish** | An incremental intent engine re-parses every partial transcript. It starts actions mid-utterance and retracts them if later words negate, correct or make them conditional. |
 | **Concurrency** | Body, arm and head animation tracks blend, so GINNY can dance, gesture, look at you and talk at once. Speech is streamed sentence by sentence while she moves. |
 | **Interruptions** | Soft barge-in: her speech pauses the instant you start talking and is cancelled on your first real word. Backchannels such as "uh-huh" do not interrupt. "Stop", "never mind", "no, actually…" act immediately. |
+| **Expressive voice** | Neural speech (ElevenLabs v3 via OpenRouter) whose tone follows her mood, streamed so it starts on the first clause. Lips follow the real audio and gestures land on the words they belong to. Falls back to the browser voice. |
+| **Thinks in the background** | Hard questions go to a stronger model (Claude Opus 5.5) on a separate path. She keeps chatting and brings up the answer at the next gap. |
+| **Tools** | Live web lookup, spoken reminders, "remember this", and search over everything you ever told her. |
+| **Sees** | Off by default. With **Let GINNY see** on, one camera photo goes with each thing you say. |
+| **Invents movements** | "Do a chicken dance": the model choreographs joint keyframes, which are validated and clamped. |
+| **Turn-taking** | Waits when you stop mid-thought ("I went to the..."), nods while you tell a longer story, and remembers only the part of a reply you heard before interrupting. |
 | **Conditionals** | "If I say banana, spin", "wave when someone arrives", "dance until I say stop", "bow in 5 seconds", "if I smile, wave", "if I clap, jump". She says so when she cannot perceive a condition ("if it rains"). |
 | **Social memory** | People, relationships, facts and conversation history persist across sessions (SQLite), with semantic retrieval. The graph is updated by a background extractor after each turn. |
 | **Recognition** | Opt-in face enrolment with explicit consent, multi-face tracking, majority-vote identity, and active-speaker detection from lip movement plus VAD. Without a face, people can be identified by saying their name (fuzzy-matched, as in ARIS). |
@@ -89,7 +95,7 @@ memory recall.
 ## Tests and measurements
 
 ```bash
-npm test          # 55 unit tests: intent engine, memory, extraction
+npm test          # 92 unit tests: intent engine, memory, turn-taking, tools, hedging
 ```
 
 ```bash
@@ -97,10 +103,17 @@ npm run e2e       # 17 behavioural checks in headless Chromium against a running
 ```
 
 ```bash
+npm run voice     # real neural voice latency, tools, vision, background thinking (costs about US$0.30)
+```
+
+**Warning:** `e2e` and `bench` delete all memories on the server they run against. Start a separate one:
+`GINNY_DATA_DIR=/tmp/ginny-test PORT=8791 npm start`, then run with `GINNY_URL=http://127.0.0.1:8791`.
+
+```bash
 npm run bench -- --trials 5   # real-time vs ARIS baseline, real audio through a fake microphone
 ```
 
-Headline numbers (5 trials per cell, same model, network and audio for both modes):
+Headline numbers for the first version (Haiku 5.5, simulated voice; not re-run since the upgrade, see RESULTS.md) (5 trials per cell, same model, network and audio for both modes):
 
 | | Real-time | ARIS baseline |
 |---|---|---|
@@ -142,8 +155,11 @@ Design and trade-offs are in **[docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)**.
   audio to the browser vendor's speech service. If that is not acceptable, enable the
   privacy setting (Whisper via your OpenRouter key, per utterance), at the cost of
   mid-utterance actions.
-- **Cost.** With Claude Haiku 5.5 a conversational turn costs roughly US$0.0003–0.0006
-  (reply + extraction + embeddings; see RESULTS.md for the measured spend).
+- **Vision.** With **Let GINNY see** on, camera photos are sent to the AI provider through
+  OpenRouter. It resets to off on every page load, and photos are not stored by this app.
+- **Cost.** A turn costs roughly US$0.01 to 0.02, mostly voice (about US$0.04 per 1,000
+  characters). To spend less, choose the *Heart* or *Built-in* voice and Haiku in Settings.
+  A web lookup or background thinking adds a few cents at most.
   Speculative starts add some aborted requests; switch them off in Settings to save money.
 
 ## Limitations (honest list)

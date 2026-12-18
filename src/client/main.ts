@@ -9,6 +9,7 @@ import { RealtimeMode } from './dialogue/realtime';
 import { BaselineMode } from './dialogue/baseline';
 import type { Ctx, Settings } from './dialogue/context';
 import { Dashboard } from './dashboard';
+import { Reminders } from './reminders';
 import { SCENARIOS, type Scenario } from './scenarios';
 import type { FacePerception } from './perception/faces';
 
@@ -16,10 +17,14 @@ const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getEleme
 const params = new URLSearchParams(location.search);
 
 // ------------------------------------------------------------------ settings
-const defaults: Settings = { model: 'anthropic/claude-haiku-5.5', speculative: true, earlyEndpoint: true, requireAddress: true, headphones: false, maxTokens: 220, commitHoldMs: 250, memoryPrefetch: true, serverAsr: false, scenario: 'live' };
-const settings: Settings = { ...defaults, ...JSON.parse(localStorage.getItem('ginny.settings') ?? '{}') };
+const defaults: Settings = { model: 'anthropic/claude-sonnet-5.5', speculative: true, earlyEndpoint: true, requireAddress: true, headphones: false, maxTokens: 700, commitHoldMs: 250, memoryPrefetch: true, serverAsr: false, scenario: 'live', voice: 'jessica', proactive: true };
+const SETTINGS_VERSION = 2;
+const saved = JSON.parse(localStorage.getItem('ginny.settings') ?? '{}');
+// settings saved by the first version would pin the old model and reply length
+if (saved.version !== SETTINGS_VERSION) { delete saved.model; delete saved.maxTokens; }
+const settings: Settings = { ...defaults, ...saved };
 for (const k of ['speculative', 'earlyEndpoint', 'memoryPrefetch'] as const) if (params.has(k)) settings[k] = params.get(k) !== '0';
-const saveSettings = () => localStorage.setItem('ginny.settings', JSON.stringify({ ...settings, scenario: 'live' }));
+const saveSettings = () => localStorage.setItem('ginny.settings', JSON.stringify({ ...settings, scenario: 'live', version: SETTINGS_VERSION }));
 
 // ------------------------------------------------------------------ core objects
 const robot = new Robot($<HTMLCanvasElement>('robot'));
@@ -37,15 +42,38 @@ if (!guestId) { guestId = crypto.randomUUID(); sessionStorage.setItem('ginny.gue
 const ctx: Ctx = {
   robot, scheduler, speaker, echo, mic: null, asr: sim, sessionId: crypto.randomUUID(), settings,
   personId: guestId, personName: null, identityVia: 'unknown', faces: [], history: [], lastInteraction: 0, llmAvailable: false,
+  reminders: null, background: new Set(), captureFrame: () => (vision ? grabFrame() : null),
 };
-(window as any).ginny = { ctx, bus, sim, runScenario, setMode, scenarios: SCENARIOS, startMic: () => startMic() };
+(window as any).ginny = { ctx, bus, sim, runScenario, setMode, scenarios: SCENARIOS, startMic: () => startMic(), interrupt: () => realtime.interrupt('requested') };
+
+// ------------------------------------------------------------------ vision (off until the person turns it on, every session)
+let vision = false;
+const frameCanvas = document.createElement('canvas');
+function grabFrame(): string | null {
+  const v = $<HTMLVideoElement>('video');
+  if (v.readyState < 2 || !v.videoWidth) return null;
+  const w = 640, h = Math.round((v.videoHeight / v.videoWidth) * w);
+  frameCanvas.width = w;
+  frameCanvas.height = h;
+  frameCanvas.getContext('2d')!.drawImage(v, 0, 0, w, h);
+  return frameCanvas.toDataURL('image/jpeg', 0.75);
+}
+function setVision(on: boolean) {
+  vision = on;
+  const b = $('btn-vision');
+  b.setAttribute('aria-pressed', String(on));
+  b.textContent = on ? 'GINNY can see' : 'Let GINNY see';
+  b.classList.toggle('on', on);
+}
 
 // robot state changes -> bus (only on change)
 let lastState = '';
 const setState = robot.setState.bind(robot);
 robot.setState = (s) => { setState(s); if (s !== lastState) { lastState = s; bus.emit('robot.state', { state: s }); } };
 
-speaker.onSentence = (s) => echo.noteSpoken(s);
+speaker.onSentence = (s) => echo.noteSpoken(s, 4000 + s.length * 80);
+speaker.onLevel = (l) => robot.setMouth(l);
+speaker.voice = settings.voice;
 bus.on('tts.start', () => { robot.setSpeaking(true); robot.setState('speaking'); if (ctx.mic) ctx.mic.robotSpeaking = true; });
 bus.on('tts.pause', () => robot.setSpeaking(false));
 bus.on('tts.resume', () => robot.setSpeaking(true));
@@ -78,8 +106,22 @@ bus.on('faces', ({ tracks }) => {
 });
 bus.on('face.arrived', ({ name }) => { if (name) robot.flashExpression('happy', 2); });
 
+// greet someone GINNY recognises, once they have been away for a while
+const greeted = new Map<string, number>();
+bus.on('speaker.changed', ({ personId, name, via }) => {
+  if (!settings.proactive || mode !== 'realtime' || !via.startsWith('face') || !name) return;
+  const now = performance.now();
+  if (now - (greeted.get(personId) ?? -Infinity) < 30 * 60000) return;
+  greeted.set(personId, now);
+  void realtime.initiate(`You just recognised ${name} walking up to you. Greet them by name, and if it fits, pick up something from your last conversation.`, null, 4000);
+});
+
 // ------------------------------------------------------------------ modes
 const realtime = new RealtimeMode(ctx);
+ctx.reminders = new Reminders((r) => {
+  const plain = `Hey, a reminder: ${r.text}.`;
+  void realtime.initiate(`A reminder you promised is due now: "${r.text}". Tell them.`, plain, 60000).then((ok) => { if (!ok) speaker.say(plain); });
+});
 const baseline = new BaselineMode(ctx);
 let mode: 'realtime' | 'baseline' = params.get('mode') === 'baseline' ? 'baseline' : 'realtime';
 function setMode(m: 'realtime' | 'baseline') {
@@ -151,7 +193,7 @@ $('btn-mic').onclick = () => void startMic();
 let faces: FacePerception | null = null;
 $('btn-cam').onclick = async () => {
   const btn = $<HTMLButtonElement>('btn-cam');
-  if (faces?.running) { faces.stop(); btn.textContent = 'Start camera'; $('cam-off').hidden = false; return; }
+  if (faces?.running) { faces.stop(); btn.textContent = 'Start camera'; $('cam-off').hidden = false; setVision(false); $<HTMLButtonElement>('btn-vision').disabled = true; return; }
   btn.textContent = 'Loading models…';
   try {
     const { FacePerception } = await import('./perception/faces');
@@ -159,12 +201,15 @@ $('btn-cam').onclick = async () => {
     dashboard.setFaces(faces);
     await faces.start();
     $('cam-off').hidden = true;
+    $<HTMLButtonElement>('btn-vision').disabled = false;
     btn.textContent = 'Stop camera';
   } catch (e) {
     btn.textContent = 'Start camera';
     alert(`Camera unavailable: ${(e as Error).message}`);
   }
 };
+
+$('btn-vision').onclick = () => setVision(!vision);
 
 // ------------------------------------------------------------------ simulator & scenarios
 $('sim-say').onclick = () => {
@@ -211,7 +256,7 @@ $('btn-settings').onclick = () => {
   s.hidden = !s.hidden;
   $('btn-settings').setAttribute('aria-expanded', String(!s.hidden));
 };
-const bindCheck = (id: string, key: 'speculative' | 'earlyEndpoint' | 'memoryPrefetch' | 'requireAddress' | 'headphones' | 'serverAsr') => {
+const bindCheck = (id: string, key: 'speculative' | 'earlyEndpoint' | 'memoryPrefetch' | 'requireAddress' | 'headphones' | 'serverAsr' | 'proactive') => {
   const el = $<HTMLInputElement>(id);
   el.checked = settings[key];
   el.onchange = () => { settings[key] = el.checked; if (key === 'headphones') { echo.disabled = el.checked; if (ctx.mic) ctx.mic.headphones = el.checked; } saveSettings(); };
@@ -222,6 +267,7 @@ bindCheck('set-prefetch', 'memoryPrefetch');
 bindCheck('set-address', 'requireAddress');
 bindCheck('set-headphones', 'headphones');
 bindCheck('set-serverasr', 'serverAsr');
+bindCheck('set-proactive', 'proactive');
 echo.disabled = settings.headphones;
 const hold = $<HTMLInputElement>('set-hold');
 hold.value = String(settings.commitHoldMs);
@@ -235,6 +281,10 @@ async function init() {
   try {
     const h = await api.health();
     ctx.llmAvailable = h.llm;
+    speaker.neuralAvailable = h.llm;
+    const vs = $<HTMLSelectElement>('set-voice');
+    vs.innerHTML = [...h.voices, { id: 'browser', label: 'Built-in (free)' }].map((v) => `<option value="${v.id}" ${v.id === settings.voice ? 'selected' : ''}>${v.label}</option>`).join('');
+    vs.onchange = () => { settings.voice = speaker.voice = vs.value; saveSettings(); speaker.cancel(); speaker.say('Hi! This is how I sound now.'); };
     const sel = $<HTMLSelectElement>('set-model');
     sel.innerHTML = h.allowedModels.map((m) => `<option ${m === settings.model ? 'selected' : ''}>${m}</option>`).join('');
     if (!h.allowedModels.includes(settings.model)) settings.model = h.models.chat;

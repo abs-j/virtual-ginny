@@ -20,6 +20,8 @@ export interface AsrSource {
   /** End the current utterance now (VAD says the user stopped) */
   forceEndpoint(): void;
   currentText(): string;
+  /** simulated speech only: when the voice stops (what the microphone would report) */
+  voiceEndsAt?: number;
 }
 
 type EchoFilter = (text: string) => boolean;
@@ -161,6 +163,7 @@ export interface SimOptions {
 export class SimulatedASR extends BaseAsr {
   readonly name = 'simulated';
   opts: SimOptions = { wpm: 160, lagMs: 250, finalDelayMs: 900, emitVad: true, hangoverMs: 550 };
+  voiceEndsAt = 0;
   private timers: number[] = [];
   start() { /* nothing to start */ }
   stop() { this.cancel(); }
@@ -177,6 +180,7 @@ export class SimulatedASR extends BaseAsr {
     const words = text.trim().split(/\s+/);
     const spoken = opts.spokenMs ?? (words.length / o.wpm) * 60000;
     const per = spoken / words.length;
+    this.voiceEndsAt = performance.now() + spoken;
     if (o.emitVad) bus.emit('vad.start', { level: 0.2 });
     return new Promise((resolve) => {
       words.forEach((_, i) => {

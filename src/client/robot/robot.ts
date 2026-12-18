@@ -8,6 +8,7 @@
  * temporarily override the dance's arms.
  */
 import type { ActionName, ActionParams } from '../../shared/intent';
+import { JOINT_LIMITS, poseAt } from '../../shared/movement';
 
 export interface Pose {
   x: number; y: number; scale: number; tilt: number; squash: number; turn: number;
@@ -92,6 +93,7 @@ export const ANIMS: Record<ActionName, AnimDef> = {
   think: { tracks: ['arms', 'head'], duration: 3, joints: ['rShoulder', 'rElbow', 'headTilt', 'headPitch'], expression: 'thinking', fn: (_t, _p, o) => { o.rShoulder = 0.75; o.rElbow = 2.5; o.headTilt = 0.2; o.headPitch = -0.1; } },
   arms_up: { tracks: ['arms'], duration: 2.5, joints: ARM_JOINTS, expression: 'excited', fn: (t, _p, o) => { const k = Math.min(1, t * 3); o.lShoulder = 2.9 * k; o.rShoulder = 2.9 * k; o.lElbow = 0; o.rElbow = 0; } },
   clap: { tracks: ['arms'], duration: 3, joints: ARM_JOINTS, expression: 'happy', fn: (t, _p, o) => { const c = (Math.sin(t * 14) + 1) / 2; o.lShoulder = 1.0; o.rShoulder = 1.0; o.lElbow = 1.0 + c * 0.9; o.rElbow = 1.0 + c * 0.9; o.lForward = 1; o.rForward = 1; } },
+  custom: { tracks: ['body', 'arms', 'head'], duration: 4, joints: Object.keys(JOINT_LIMITS) as (keyof Pose)[], expression: 'excited', fn: (t, p, o) => { Object.assign(o, poseAt(p.keyframes ?? [], t)); } },
   move_left: { tracks: ['body'], duration: 1.4, joints: [], fn: () => undefined },
   move_right: { tracks: ['body'], duration: 1.4, joints: [], fn: () => undefined },
   move_forward: { tracks: ['body'], duration: 1.4, joints: [], fn: () => undefined },
@@ -220,9 +222,18 @@ export class Robot {
     r.onEnd = undefined;
   }
 
+  /** Small sign of attention while someone is talking. Not an action: it never interrupts anything. */
+  listeningNod() {
+    if (this.running.some((r) => r.stopping === null)) return;
+    this.nodUntil = performance.now() / 1000 + 0.75;
+  }
+  private nodUntil = 0;
+
   setGaze(yaw: number, pitch: number) { this.gaze.tyaw = Math.max(-1, Math.min(1, yaw)); this.gaze.tpitch = Math.max(-0.5, Math.min(0.5, pitch)); }
   setSpeaking(s: boolean) { this.speaking = s; }
-  setMouth(level: number) { this.mouth = Math.max(this.mouth, level); }
+  /** Drive the mouth from the real voice (call every frame while it is playing). */
+  setMouth(level: number) { this.mouth = Math.max(this.mouth, level); this.voiceLevelAt = performance.now(); }
+  private voiceLevelAt = -1e9;
   setListeningLevel(l: number) { this.listeningLevel = l; }
   setState(s: 'idle' | 'listening' | 'thinking' | 'speaking') { this.state = s; }
   setExpression(e: Expression) { this.baseExpression = e; }
@@ -246,6 +257,7 @@ export class Robot {
     target.headYaw = this.gaze.yaw * 0.6;
     target.headPitch = this.gaze.pitch * 0.4;
     if (this.state === 'listening') target.headTilt += 0.06;
+    if (now < this.nodUntil) target.headPitch += Math.sin(((this.nodUntil - now) / 0.75) * TAU) * 0.13;
 
     // blend running animations in order (later = higher priority)
     const ordered = [...this.running].sort((a, b) => (a.action === 'dance' ? -1 : 0) - (b.action === 'dance' ? -1 : 0));
@@ -282,7 +294,8 @@ export class Robot {
     this.nextBlink -= dt;
     if (this.nextBlink <= 0) { this.blink = 1; this.nextBlink = 2 + Math.random() * 4; }
     this.blink = Math.max(0, this.blink - dt * 7);
-    if (this.speaking) this.mouth = Math.max(this.mouth, 0.25 + 0.55 * Math.abs(Math.sin(t * 17) * Math.sin(t * 7.3)));
+    // no audio level available (browser voice): fake the lip motion
+    if (this.speaking && performance.now() - this.voiceLevelAt > 250) this.mouth = Math.max(this.mouth, 0.25 + 0.55 * Math.abs(Math.sin(t * 17) * Math.sin(t * 7.3)));
     this.mouth *= Math.exp(-dt * 14);
 
     for (const p of this.particles) { p.x += p.vx * dt; p.y += p.vy * dt; p.vy += (p.kind === 'confetti' ? 120 : -10) * dt; p.life -= dt; p.rot += dt * 4; }

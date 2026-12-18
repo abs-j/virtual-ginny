@@ -44,6 +44,7 @@ export interface Events {
   'llm.first_token': { turnId: number; ms: number };
   'llm.delta': { turnId: number; delta: string };
   'llm.done': { turnId: number; text: string; ms: number };
+  'tool.used': { name: string; args: Record<string, unknown> };
   'llm.aborted': { turnId: number; reason: string };
   'tts.start': { text: string };
   'tts.end': { interrupted: boolean };

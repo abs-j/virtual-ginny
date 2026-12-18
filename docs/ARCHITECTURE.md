@@ -32,10 +32,16 @@ while I tell you about my day".
 
 ## 2. Can a native audio / full-duplex API do this alone?
 
-I could not read the Skydive, GPT Live, ARIS-paper or OpenAI docs pages from the
-build environment: its network policy blocks openai.com, platform.openai.com and
-arxiv.org. The points below come from my training knowledge (cutoff mid-2026),
-plus what I verified directly against OpenRouter. Confidence is marked for each.
+**Update (2026-12-18), after reading the sources:**
+
+| Source | What it states | What GINNY does with it |
+|---|---|---|
+| [GPT-Live](https://openai.com/index/continuous-voice-interaction-with-gpt-live/) | Full-duplex voice model; slow work runs on a separate asynchronous path and cannot stall the conversation; the stronger session is prepared in advance and uses prompt caching; short acknowledgements are not turns. Its API is described as *upcoming*. | `think_deeper` runs Opus 5.5 in the background while Sonnet keeps talking; cached persona and tools; connections opened while the person speaks; backchannels ignored. Full duplex is approximated (listening never stops, but it is not a speech-to-speech model). |
+| [Skydive](https://openai.com/index/meet-skydive/) | Computer-use agent that often starts the first step while you are still speaking and always gives user input priority. No developer API is mentioned. | Same principle: the intent engine acts on partial transcripts, and any real word interrupts her. |
+| [ARIS paper](https://arxiv.org/html/2605.00943v1) | 20 nearest messages with neighbours plus 20 recent; vision on demand; LLM-written joint movements; name errors from ASR as a stated limitation. | 12 nearest with neighbours, recent history, `search_memory` for more; opt-in camera frames; `invent_movement`. |
+
+The table below was written before those pages were available, from training
+knowledge plus checks against OpenRouter.
 
 | API | Relevant behaviour | Can it act on an *unfinished* utterance? |
 |---|---|---|
@@ -151,6 +157,22 @@ directly, so stages overlap in time.
 - **Group conversation**: with several faces present the LLM may answer
   `[[silent]]` when the utterance is addressed to someone else. Messages are stored
   under the active speaker's identity.
+
+### 3.3b Models, voice and tools (second version)
+
+- **Live model: Claude Sonnet 5.5 at minimal reasoning.** Its median first token matched Haiku
+  5.5 (607 vs 575 ms, 5 runs each); Opus 5.5 needed about 1.7 s, so it only works in the background.
+- **Prompt caching** covers the persona and tool definitions (about 2,600 tokens), so the
+  persona must never contain anything that changes. OpenRouter's built-in search tool stopped
+  caching (US$0.0097 vs 0.002 per turn), so web search is an ordinary function tool (`searchWeb`).
+- **Tools and speculation** (`server/tools.ts`): a speculative reply may be thrown away, so tools
+  with side effects are only forwarded to the browser, which applies them once the reply is used.
+- **Hedged requests** (`server/hedge.ts`): if a live reply or voice clip is silent for 1.3 s, an
+  identical backup request starts and the first to answer wins.
+- **Voice** (`speech/tts.ts`): the first clause is synthesised at once, later text in longer
+  pieces for better intonation and ahead of time, so playback has no gaps. The opening of a
+  speculative reply is synthesised before the turn ends. Tags become marks that fire with the audio.
+- **Turn end** (`shared/turn.ts`): if the transcript stops mid-thought, wait up to 1.1 s longer.
 
 ### 3.4 Social World Model (`server/memory.ts`, `server/extractor.ts`)
 

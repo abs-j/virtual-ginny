@@ -29,9 +29,21 @@ input, select { background: var(--panel2); border: 1px solid var(--line); border
 .settings input[type=number] { width: 70px; }
 
 .layout { display: grid; grid-template-columns: minmax(360px, 1fr) minmax(520px, 1.25fr); gap: 14px; padding: 14px; }
-@media (max-width: 1100px) { .layout { grid-template-columns: 1fr; } }
+button:disabled { opacity: .45; cursor: not-allowed; }
+button.on { border-color: var(--ok); color: var(--ok); }
 .stage-col { display: flex; flex-direction: column; gap: 10px; position: sticky; top: 64px; align-self: start; }
 .stage { position: relative; background: radial-gradient(ellipse at 50% 35%, #26314f 0%, #141a2b 70%); border: 1px solid var(--line); border-radius: 16px; height: min(62vh, 560px); overflow: hidden; }
+/* one column: the stage must scroll away, or it covers the panels below */
+@media (max-width: 1100px) {
+  .layout { grid-template-columns: minmax(0, 1fr); }
+  .stage-col { position: static; }
+  .topbar { flex-wrap: wrap; }
+}
+@media (max-width: 700px) {
+  .dash, .memgrid { grid-template-columns: minmax(0, 1fr); }
+  .simbar { flex-wrap: wrap; }
+  .brand small { display: none; }
+}
 #robot { width: 100%; height: 100%; display: block; }
 .state-chip { position: absolute; top: 12px; left: 12px; padding: 3px 10px; border-radius: 99px; background: rgba(0,0,0,.4); font-size: 12px; text-transform: uppercase; letter-spacing: .08em; }
 .active-chips { position: absolute; top: 12px; right: 12px; display: flex; flex-direction: column; gap: 4px; align-items: flex-end; }
