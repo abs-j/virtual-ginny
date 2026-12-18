@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { claimsFloor, fixName, looksUnfinished, nextSpeechChunk } from '../src/shared/turn';
+import { claimsFloor, fixName, identityAnswer, looksUnfinished, nextSpeechChunk } from '../src/shared/turn';
 import { cleanKeyframes, poseAt } from '../src/shared/movement';
 import { replyOpening, TagParser } from '../src/client/dialogue/context';
 import { generationParams } from '../server/openrouter';
@@ -95,4 +95,10 @@ describe('her name as misheard by speech recognition', () => {
   ])('"%s" is for her', (heard, meant) => expect(fixName(heard, true)).toBe(meant));
   it.each(['Jimmy is my brother', 'Jimmy and I went out', "Jimmy's car broke", 'I saw Jimmy today', 'Jimmy said hello', 'turn on the nuclear one'])('"%s" is left alone', (t) => expect(fixName(t, true)).toBe(t));
   it('waits for the next word before deciding', () => expect(fixName('Jimmy', false)).toBe('Jimmy'));
+});
+
+describe('"is that you, Lin?"', () => {
+  it.each(['Yes', 'yeah it is', "It's me", 'Hi Ginny, yes!', "I'm Lin", 'Right, and I got the job', 'This is Lin'])('"%s" is a yes', (t) => expect(identityAnswer(t, 'Lin')).toBe('yes'));
+  it.each(['No', "No, I'm Nina", "That's not me", 'My name is Nina', 'you must be thinking of someone else', "I'm not Lin", 'Nope'])('"%s" is a no', (t) => expect(identityAnswer(t, 'Lin')).toBe('no'));
+  it.each(['What time is it?', 'Tell me a story', 'I know a good joke'])('"%s" is no answer', (t) => expect(identityAnswer(t, 'Lin')).toBeNull());
 });

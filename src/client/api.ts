@@ -58,6 +58,7 @@ export const api = {
   warm: () => { void fetch('/api/warm', { method: 'POST' }).catch(() => undefined); },
   think: (task: string, context: string, personId: string) =>
     fetch('/api/think', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ task, context, personId }) }).then((r) => json<{ text: string; ms: number }>(r)),
+  merge: (from: string, to: string) => fetch('/api/memory/merge', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ from, to }) }).then((r) => json<unknown>(r)),
   addFact: (personId: string, text: string) =>
     fetch('/api/memory/fact', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ personId, text }) }).then((r) => json<unknown>(r)),
   extract: (personId: string, text: string, previous?: string) =>

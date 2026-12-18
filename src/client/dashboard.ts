@@ -147,8 +147,11 @@ export class Dashboard {
       g.fillText(`${t.name ?? 'unknown'}${t.speaking ? ' 🗣' : ''} · ${t.expression}`, -(t.box.x + t.box.w) * c.width, t.box.y * c.height - 4);
       g.restore();
     }
-    $('faces').innerHTML = tracks.map((t) => `<div class="row"><span class="tag ${t.speaking ? 'start' : ''}">#${t.trackId}</span><span class="grow">${t.name ? `<b>${esc(t.name)}</b> (d=${t.distance?.toFixed(2)})` : 'not enrolled'} · ${t.expression}${t.speaking ? ' · speaking' : ''}</span>${t.name ? '' : `<button class="mini" data-enroll="${t.trackId}">remember me…</button>`}</div>`).join('') || '<div class="partial">no faces</div>';
-    for (const b of $('faces').querySelectorAll<HTMLButtonElement>('[data-enroll]')) b.onclick = () => this.enrollDialog(Number(b.dataset.enroll));
+    $('faces').innerHTML = tracks.map((t) => `<div class="row"><span class="tag ${t.speaking ? 'start' : ''}">#${t.trackId}</span><span class="grow">${t.name ? `<b>${esc(t.name)}</b> (d=${t.distance?.toFixed(2)})` : 'not enrolled'} · ${t.expression}${t.speaking ? ' · speaking' : ''}</span><button class="mini" data-enroll="${t.trackId}">${t.name ? 'not me' : 'remember me…'}</button></div>`).join('') || '<div class="partial">no faces</div>';
+    // The list is redrawn several times a second, so a click on the button itself can get lost
+    // between press and release: react to the press, on the container that stays.
+    $('faces').onpointerdown = (e) => { const b = (e.target as Element).closest<HTMLButtonElement>('[data-enroll]'); if (b && e.button === 0) { e.preventDefault(); this.enrollDialog(Number(b.dataset.enroll)); } };
+    $('faces').onclick = (e) => { const b = (e.target as Element).closest<HTMLButtonElement>('[data-enroll]'); if (b && e.detail === 0) this.enrollDialog(Number(b.dataset.enroll)); }; // keyboard
   }
 
   enrollDialog(trackId: number) {

@@ -42,10 +42,10 @@ if (!guestId) { guestId = crypto.randomUUID(); sessionStorage.setItem('ginny.gue
 
 const ctx: Ctx = {
   robot, scheduler, speaker, echo, mic: null, asr: sim, sessionId: crypto.randomUUID(), settings,
-  personId: guestId, personName: null, identityVia: 'unknown', faces: [], history: [], lastInteraction: -Infinity, typed: false, llmAvailable: false,
+  personId: guestId, personName: null, identityVia: 'unknown', candidate: null, faces: [], history: [], lastInteraction: -Infinity, typed: false, llmAvailable: false,
   reminders: null, background: new Set(), captureFrame: () => (vision ? grabFrame() : null),
 };
-(window as any).ginny = { ctx, bus, sim, runScenario, setMode, scenarios: SCENARIOS, startMic: () => startMic(), interrupt: () => realtime.interrupt('requested') };
+(window as any).ginny = { ctx, bus, sim, runScenario, setMode, scenarios: SCENARIOS, startMic: () => startMic(), interrupt: () => realtime.interrupt('requested'), get faces() { return faces; } };
 
 // ------------------------------------------------------------------ vision (off until the person turns it on, every session)
 let vision = false;
@@ -92,30 +92,54 @@ scheduler.onStopSpeech = () => { speaker.cancel(); };
 bus.on('asr.partial', ({ source }) => { ctx.asr = source === 'simulated' ? sim : (web as AsrSource) ?? sim; baseline.simulated = source === 'simulated'; });
 
 // faces -> gaze + identity
+let strangerSince = 0;
+let candidateGoneSince = 0;
+/** "that is not me": do not suggest the same person again for this face */
+const notThem = new Set<string>();
+function newGuest(via: string) {
+  ctx.personId = crypto.randomUUID();
+  ctx.personName = null;
+  ctx.identityVia = 'unknown';
+  ctx.candidate = null;
+  ctx.history = [];
+  void api.ensurePerson(ctx.personId).catch(() => undefined);
+  bus.emit('speaker.changed', { personId: ctx.personId, name: null, via });
+}
+bus.on('identity.rejected', ({ personId }) => { for (const t of ctx.faces) if (t.personId === personId) notThem.add(`${t.trackId}:${personId}`); });
 bus.on('faces', ({ tracks }) => {
   ctx.faces = tracks;
   const target = tracks.find((t) => t.speaking) ?? [...tracks].sort((a, b) => b.box.w - a.box.w)[0];
   if (target) robot.setGaze(target.cx, target.cy); else robot.setGaze(0, 0);
   const who = tracks.find((t) => t.speaking && t.personId) ?? (tracks.length === 1 && tracks[0].personId ? tracks[0] : null);
-  if (who && who.personId && who.personId !== ctx.personId) {
-    ctx.personId = who.personId;
-    ctx.personName = who.name;
-    ctx.identityVia = 'face recognition';
-    ctx.history = [];
-    bus.emit('speaker.changed', { personId: who.personId, name: who.name, via: tracks.length > 1 ? 'face + active speaker' : 'face recognition' });
+  if (who?.settled && who.personId && who.personId !== ctx.personId && who.personId !== ctx.candidate?.personId && !notThem.has(`${who.trackId}:${who.personId}`)) {
+    // a face only suggests who it is: ask, and open their memories once they say yes
+    if (ctx.identityVia !== 'unknown') newGuest('a new face');
+    ctx.candidate = { personId: who.personId, name: who.name ?? 'someone you know', asked: false };
+    bus.emit('speaker.changed', { personId: ctx.personId, name: null, via: `looks like ${ctx.candidate.name}` });
+    void askWho(ctx.candidate);
+  }
+  if (ctx.candidate && !tracks.some((t) => t.personId === ctx.candidate!.personId)) {
+    candidateGoneSince ||= performance.now();
+    if (performance.now() - candidateGoneSince > 3000) { ctx.candidate = null; candidateGoneSince = 0; }
+  } else candidateGoneSince = 0;
+  // Someone she does not know has taken the place of the person she recognised: start afresh,
+  // so that a stranger neither hears nor adds to somebody else's memories.
+  const unknown = tracks.length === 1 && tracks[0].settled && !tracks[0].personId && ctx.identityVia === 'face recognition';
+  if (!unknown) strangerSince = 0;
+  else if (!strangerSince) strangerSince = performance.now();
+  else if (performance.now() - strangerSince > 2000) {
+    strangerSince = 0;
+    newGuest('a new face');
   }
 });
 bus.on('face.arrived', ({ name }) => { if (name) robot.flashExpression('happy', 2); });
 
-// greet someone GINNY recognises, once they have been away for a while
-const greeted = new Map<string, number>();
-bus.on('speaker.changed', ({ personId, name, via }) => {
-  if (!settings.proactive || mode !== 'realtime' || !via.startsWith('face') || !name) return;
-  const now = performance.now();
-  if (now - (greeted.get(personId) ?? -Infinity) < 30 * 60000) return;
-  greeted.set(personId, now);
-  void realtime.initiate(`You just recognised ${name} walking up to you. Greet them by name, and if it fits, pick up something from your last conversation.`, null, 4000);
-});
+/** Someone who looks familiar walked up: say hello and ask, without giving anything away. */
+async function askWho(c: NonNullable<Ctx['candidate']>) {
+  if (!settings.proactive || mode !== 'realtime') return;
+  const ok = await realtime.initiate(`Someone who looks like ${c.name} just walked up, but you are not certain. Say a warm hello and ask whether it is ${c.name}. Mention nothing you know about ${c.name}.`, null, 4000);
+  if (ok) c.asked = true;
+}
 
 // ------------------------------------------------------------------ modes
 const realtime = new RealtimeMode(ctx);

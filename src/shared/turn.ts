@@ -73,3 +73,18 @@ export function fixName(text: string, final: boolean): string {
   // "Ginny, stop" comes out as "Jimmy stock"
   return `${lead}Ginny ${/^(stock|stopped|stuck|stops)\W*$/i.test(rest) ? 'stop' : rest}`;
 }
+
+/**
+ * Answer to "is that you, Lin?". Faces of different people can look the same to the
+ * recogniser, so a name suggested by a face counts only once the person agrees.
+ */
+export function identityAnswer(text: string, name: string): 'yes' | 'no' | null {
+  const t = text.toLowerCase().replace(/[’]/g, "'").replace(/[^a-z' ]/g, ' ').replace(/\s+/g, ' ').trim().replace(/^((hey|hi|hello|oh|um|uh|ginny) )+/, '');
+  const n = name.toLowerCase().split(/\s+/)[0].replace(/[^a-z']/g, '');
+  if (/^(no|nope|nah|wrong|not really)\b/.test(t) || /\b(not me|wrong person|someone else|never met|don't know you|you don't know me)\b/.test(t) || new RegExp(`\\b(not|isn't|ain't) ${n}\\b`).test(t)) return 'no';
+  if (new RegExp(`\\b(i'm|i am|it's|it is|this is|name is|name's) ${n}\\b`).test(t)) return 'yes';
+  // gives another name instead
+  if (/\b(my name is|my name's|call me|i'm called)\b/.test(t)) return 'no';
+  if (/^(yes|yeah|yep|yup|yea|correct|right|exactly|of course|sure|indeed|absolutely|that's right|it is|it's me|that's me|the one and only)\b/.test(t) || /\b(it's|that's|it is) me\b/.test(t)) return 'yes';
+  return null;
+}

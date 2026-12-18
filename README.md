@@ -27,6 +27,8 @@ around continuous, incremental processing instead of ARIS's
 | **Tools** | Live web lookup, spoken reminders, "remember this", and search over everything you ever told her. |
 | **Sees** | Off by default. With **Let GINNY see** on, one camera photo goes with each thing you say. |
 | **Invents movements** | "Do a chicken dance": the model choreographs joint keyframes, which are validated and clamped. |
+| **Checks who you are** | A face only suggests a name. She asks "is that you, Lin?" and opens that person's memories once they agree. |
+| **Passes on news** | Remembers harmless things people say about each other ("Amara told me you love falconry"), never complaints, secrets or private matters. |
 | **Listening modes** | *Hold to talk* (default: button or spacebar, best with a television on), *When I say "Ginny"*, or *Everything* for a quiet room. In hold mode the microphone is muted unless you are holding the button. |
 | **Turn-taking** | Waits when you stop mid-thought ("I went to the..."), nods while you tell a longer story, and remembers only the part of a reply you heard before interrupting. |
 | **Conditionals** | "If I say banana, spin", "wave when someone arrives", "dance until I say stop", "bow in 5 seconds", "if I smile, wave", "if I clap, jump". She says so when she cannot perceive a condition ("if it rains"). |
@@ -96,7 +98,7 @@ memory recall.
 ## Tests and measurements
 
 ```bash
-npm test          # 114 unit tests: intent engine, memory, turn-taking, tools, hedging
+npm test          # 132 unit tests: intent engine, memory, turn-taking, tools, hedging
 ```
 
 ```bash
@@ -105,6 +107,12 @@ npm run e2e       # 17 behavioural checks in headless Chromium against a running
 
 ```bash
 npm run voice     # real neural voice latency, tools, vision, background thinking (costs about US$0.30)
+```
+
+```bash
+npm run faces         # face recognition with AI-generated people (a few cents)
+npm run people        # memory of 12 AI-invented people (about US$0.30)
+npm run memory-scale  # recall from 14,000 messages (about US$0.01)
 ```
 
 **Warning:** `e2e` and `bench` delete all memories on the server they run against. Start a separate one:

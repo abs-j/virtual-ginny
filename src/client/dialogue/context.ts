@@ -42,6 +42,8 @@ export interface Ctx {
   personId: string;
   personName: string | null;
   identityVia: string;
+  /** someone whose face looks like a known person, until they say it is them */
+  candidate: { personId: string; name: string; asked: boolean } | null;
   faces: FaceTrack[];
   history: ChatMsg[];
   lastInteraction: number;
@@ -135,13 +137,14 @@ export function buildMessages(s: PromptState): ChatMsg[] {
   const frame = ctx.captureFrame();
   if (frame) lines.push('A photo from your camera, taken just now, comes with the latest message. Use it when it is relevant; do not describe it unprompted. The person faces you, so it is what you see, not what they see. Never guess who a stranger is from their face, and do not comment on sensitive traits.');
   else lines.push('You have no camera picture right now. If asked what you see, say the "Let GINNY see" button is off.');
-  const present = ctx.faces.filter((f) => f.name).map((f) => f.name);
-  const unknown = ctx.faces.filter((f) => !f.name).length;
-  if (ctx.faces.length) lines.push(`People in front of you: ${[...present, ...(unknown ? [`${unknown} person(s) you do not know`] : [])].join(', ')}.`);
+  const present = ctx.faces.filter((f) => f.name && f.personId === ctx.personId).map((f) => f.name);
+  const unknown = ctx.faces.length - present.length;
+  if (ctx.faces.length) lines.push(`People in front of you: ${[...present, ...(unknown ? [`${unknown} person(s) whose identity you are not sure of`] : [])].join(', ')}.`);
   const mood = ctx.faces.find((f) => f.speaking)?.expression ?? (ctx.faces.length === 1 ? ctx.faces[0].expression : 'neutral');
   if (mood !== 'neutral') lines.push(`The speaker's face looks ${mood} (a rough guess from a small model).`);
   if (ctx.faces.length > 1) lines.push('Several people are present. If the utterance is clearly addressed to another person and not to you, reply with exactly [[silent]].');
-  lines.push(ctx.personName ? `You are talking with ${ctx.personName} (identified by ${ctx.identityVia}).` : 'You do not know the speaker\'s name yet; if it fits naturally, ask for it once.');
+  if (ctx.candidate) lines.push(`From their face the speaker might be ${ctx.candidate.name}, whom you know, but people can look alike and they have not confirmed it. ${ctx.candidate.asked ? 'You already asked; if they still have not said, ask once more at a natural moment.' : 'Ask in passing whether it is them.'} Until they confirm, do not say or hint at anything you know about ${ctx.candidate.name}.`);
+  else lines.push(ctx.personName ? `You are talking with ${ctx.personName} (identified by ${ctx.identityVia}).` : 'You do not know the speaker\'s name yet; if it fits naturally, ask for it once.');
   if (memory?.person) {
     if (memory.facts.length) lines.push(`What you remember about ${ctx.personName ?? 'them'}: ${memory.facts.map((f) => f.text).join('; ')}.`);
     if (memory.relationships.length) lines.push(`Relationships: ${memory.relationships.join(' ')}`);

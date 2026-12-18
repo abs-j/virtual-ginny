@@ -17,6 +17,9 @@ pauses, and resumes if it was not for her); the recogniser now uses the chosen m
 (`Settings.listen`). Not possible yet: telling the user's voice from others hands-free; that would
 need speaker verification (with consent, as for faces).
 
+**People tests** (`faces`, `people`, `memory-scale`): see RESULTS.md. Open: the face model confuses
+look-alikes. A stronger one (ArcFace type) would help; check its licence and download size.
+
 **Not verified:** a person speaking in a real room (echo of the neural voice without headphones
 especially), real faces for recognition and greetings, and the `bench` comparison with the new models.
 

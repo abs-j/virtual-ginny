@@ -183,6 +183,11 @@ export class SocialWorldModel {
   setName(personId: string, name: string): { id: string; merged: boolean } {
     const current = this.ensurePerson(personId);
     const existing = this.findByName(name);
+    // An enrolled person does not become somebody else: "No, I'm Nina" from a look-alike
+    // must not rename Lin. Small differences are corrections of a misheard name.
+    if (current.name && current.hasFace && nameSimilarity(name, current.name) < 60) {
+      return { id: existing && existing.id !== current.id ? existing.id : this.createPerson(name, { enrolled: true }).id, merged: false };
+    }
     if (existing && existing.id !== current.id) {
       if (!current.name && !current.hasFace) {
         this.mergeInto(current.id, existing.id);

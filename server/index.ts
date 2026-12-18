@@ -179,6 +179,14 @@ app.post('/api/memory/extract', async (req, res) => {
   } catch (e) { fail(res, e); }
 });
 
+// An anonymous guest turned out to be someone already known: keep what they said so far.
+app.post('/api/memory/merge', (req, res) => {
+  const from = swm.getPerson(String(req.body.from)), to = swm.getPerson(String(req.body.to));
+  const ok = !!from && !!to && from.id !== to.id && !from.name && !from.hasFace;
+  if (ok) swm.mergeInto(from.id, to.id);
+  res.json({ ok });
+});
+
 app.post('/api/memory/fact', async (req, res) => {
   try {
     const { personId, text } = req.body;

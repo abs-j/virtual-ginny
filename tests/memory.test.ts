@@ -16,6 +16,16 @@ const fakeEmbed = async (texts: string[]) => texts.map((t) => {
 });
 
 describe('Social World Model', () => {
+  it('a look-alike giving another name does not rename an enrolled person', () => {
+    const m = new SocialWorldModel(':memory:');
+    const lin = m.createPerson('Lin');
+    m.enrollFace(lin.id, [Array(128).fill(0.1)], true);
+    const r = m.setName(lin.id, 'Nina');
+    expect(r.id).not.toBe(lin.id);
+    expect(m.getPerson(lin.id)?.name).toBe('Lin');
+    expect(m.getPerson(r.id)?.name).toBe('Nina');
+  });
+
   it('leaves no trace on disk of a forgotten person', async () => {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ginny-'));
     const onDisk = () => fs.readdirSync(dir).some((f) => fs.readFileSync(path.join(dir, f)).includes('purple walrus'));

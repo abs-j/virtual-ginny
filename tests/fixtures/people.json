@@ -1,0 +1,142 @@
+{
+ "pairs": [
+  {
+   "a": {
+    "name": "Amara",
+    "intro": "Hi, I'm Amara and I work as a veterinary pharmacist in Lagos. I once trained a parrot to recite Yoruba proverbs during a power outage.",
+    "jobKey": "pharmacist",
+    "factKey": "proverb",
+    "factQuestion": "What did I teach my parrot to recite?",
+    "update": "Actually, I've switched careers and now I'm a marine biologist studying coral in Zanzibar.",
+    "updateKey": "biologist",
+    "updateQuestion": "What is my job now?"
+   },
+   "b": {
+    "name": "Tomas",
+    "intro": "Hi GINNY, I'm Tomas. I blow glass in Prague and I collect antique doorbells.",
+    "factKey": "doorbell",
+    "factQuestion": "What do I collect?"
+   },
+   "relation": "friend",
+   "aboutB": {
+    "says": "This is my friend Tomas, and he loves competitive falconry.",
+    "key": "falconry"
+   }
+  },
+  {
+   "a": {
+    "name": "Kenji",
+    "intro": "I'm Kenji, a structural engineer in Osaka, and I once designed a bridge shaped like a koi fish.",
+    "jobKey": "engineer",
+    "factKey": "koi",
+    "factQuestion": "What shape did I give the bridge I designed?",
+    "update": "I've recently left engineering and now I run a small bakery specializing in mochi.",
+    "updateKey": "bakery",
+    "updateQuestion": "What kind of business do I run now?"
+   },
+   "b": {
+    "name": "Sofia",
+    "intro": "Hi GINNY, I'm Sofia. I'm an actuary and I'm learning the bagpipes.",
+    "factKey": "bagpipe",
+    "factQuestion": "Which instrument am I learning?"
+   },
+   "relation": "sister",
+   "aboutB": {
+    "says": "This is my sister Sofia, and she spends her weekends beekeeping.",
+    "key": "beekeeping"
+   }
+  },
+  {
+   "a": {
+    "name": "Ngozi",
+    "intro": "I'm Ngozi, a sociolinguist researching dialects in Enugu, and I once memorized the entire periodic table in Swahili.",
+    "jobKey": "sociolinguist",
+    "factKey": "swahili",
+    "factQuestion": "What language did I memorize the periodic table in?",
+    "update": "My research has moved on, and I'm now studying sign languages in Nairobi.",
+    "updateKey": "sign",
+    "updateQuestion": "What kind of languages am I studying now?"
+   },
+   "b": {
+    "name": "Ravi",
+    "intro": "Hi GINNY, I'm Ravi. I'm a civil servant and I have a pet tortoise.",
+    "factKey": "tortoise",
+    "factQuestion": "What kind of pet do I have?"
+   },
+   "relation": "brother",
+   "aboutB": {
+    "says": "This is my brother Ravi, and he is an avid kite surfer.",
+    "key": "kite"
+   }
+  },
+  {
+   "a": {
+    "name": "Maya",
+    "intro": "I'm Maya, an astronomer at a university in Chile, and I once spotted a comet from a rooftop during a blackout.",
+    "jobKey": "astronomer",
+    "factKey": "comet",
+    "factQuestion": "What did I spot from the rooftop during the blackout?",
+    "update": "I've moved into teaching and now instruct high school chemistry in Santiago.",
+    "updateKey": "chemistry",
+    "updateQuestion": "What subject do I teach now?"
+   },
+   "b": {
+    "name": "Lena",
+    "intro": "Hi GINNY, I'm Lena. I translate Finnish poetry and I once rowed across Lake Ladoga.",
+    "factKey": "ladoga",
+    "factQuestion": "Which lake did I row across?"
+   },
+   "relation": "colleague",
+   "aboutB": {
+    "says": "This is my colleague Lena, and she is passionate about pottery throwing.",
+    "key": "pottery"
+   }
+  },
+  {
+   "a": {
+    "name": "Mia",
+    "intro": "I'm Mia, a landscape architect in Portland, and I once designed a garden that grows only blue flowers.",
+    "jobKey": "architect",
+    "factKey": "blue",
+    "factQuestion": "What color flowers does my garden grow?",
+    "update": "I've started a new role as a city planner focusing on public transit in Seattle.",
+    "updateKey": "planner",
+    "updateQuestion": "What is my new role?"
+   },
+   "b": {
+    "name": "Diego",
+    "intro": "Hi GINNY, I'm Diego. I'm a sound engineer and I'm allergic to mangoes.",
+    "factKey": "mango",
+    "factQuestion": "What am I allergic to?"
+   },
+   "relation": "housemate",
+   "aboutB": {
+    "says": "This is my housemate Diego, and he is obsessed with birdwatching at dawn.",
+    "key": "birdwatching"
+   }
+  },
+  {
+   "a": {
+    "name": "Ibrahim",
+    "intro": "I'm Ibrahim, a cardiologist in Cairo, and I once performed surgery on a camel as a volunteer.",
+    "jobKey": "cardiologist",
+    "factKey": "camel",
+    "factQuestion": "What animal did I operate on as a volunteer?",
+    "update": "I'm retiring from medicine and now I'm writing mystery novels set in Alexandria.",
+    "updateKey": "novel",
+    "updateQuestion": "What am I writing now?"
+   },
+   "b": {
+    "name": "Hana",
+    "intro": "Hi GINNY, I'm Hana. I make jewellery and I'm restoring a wooden sailing boat.",
+    "factKey": "boat",
+    "factQuestion": "What am I restoring?"
+   },
+   "relation": "cousin",
+   "aboutB": {
+    "says": "This is my cousin Hana, and she loves competitive chess problem solving.",
+    "key": "chess"
+   }
+  }
+ ]
+}

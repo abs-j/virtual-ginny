@@ -7,7 +7,7 @@ recognition lag); models and voice are real. Small samples: treat as indicative.
 
 | Check | First version | Second version |
 |---|---|---|
-| Unit tests | 55/55 | 114/114 |
+| Unit tests | 55/55 | 132/132 |
 | `e2e` (same machine, run side by side) | 16/17: failed *memory recall* | 17/17 in every run |
 | Reply text ready after end of speech, median of 8 e2e turns | 1371 ms (Haiku 5.5) | 1296 ms (Sonnet 5.5) |
 | Speculative reply used | 0/8 | 7/8 |
@@ -32,6 +32,40 @@ recognition lag); models and voice are real. Small samples: treat as indicative.
 
 The old version's browser voice has no comparable figure here: it was not measured with real audio.
 Everything below is from the first version and has not been re-run.
+
+## People: memory and faces (2026-12-18)
+
+All people are invented by AI; nobody real was used.
+
+**Memory** (`npm run people`, 12 people in 6 pairs, one run after the fix)
+
+| Check | Before | After |
+|---|---|---|
+| Knows who told her about a newcomer | 6/6 | 6/6 |
+| Knows what she was told about them | 0/6 | 6/6 |
+| Recalls a personal fact in a later session | 12/12 | 12/12 |
+| Uses the new fact after a change | 6/6 | 6/6 |
+| One record per person (including Maya and Mia) | 12/12 | 12/12 |
+
+`npm run memory-scale`: 20/20 old facts found by paraphrased questions among 14,000 messages;
+the search took 76 ms (median) and 279 ms (slowest), without network and model time. The filler is
+synthetic and simple, which makes this easier than a real long history.
+
+**Faces** (`npm run faces`, 10 enrolled from one photo each, 4 strangers, 6 photos per person)
+
+| Check | Result |
+|---|---|
+| Face found | 84/84 photos (old detector setting: 75/84) |
+| Enrolled person recognised in new photos | 50/50 |
+| Enrolled people confused with each other | 0/50 |
+| Strangers matched to an enrolled person | **14/20** |
+
+Same-person distances were 0.21 to 0.42 and the closest stranger was 0.27, so no threshold fixes
+this. The strangers were written to resemble enrolled people, and image generators tend to draw
+similar faces, so the rate among random people should be lower; it was not measured. All 14 were
+women of South Asian, East Asian or West African descent, but the sample is too small to separate
+the recogniser's bias from the generator's. Hence the confirmation question. A look-alike
+who lies ("yes, that's me"), or anyone who gives someone else's name, still gets in.
 
 # First version
 

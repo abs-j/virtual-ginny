@@ -16,7 +16,7 @@
  */
 import { bus } from '../bus';
 import { api, type Retrieval, type ToolEvent } from '../api';
-import { claimsFloor, looksUnfinished } from '../../shared/turn';
+import { claimsFloor, identityAnswer, looksUnfinished } from '../../shared/turn';
 import { cleanKeyframes } from '../../shared/movement';
 import { IncrementalIntentTracker, parseUtterance, ACTIONS, type ActionName, type IntentEvent } from '../../shared/intent';
 import { derive, type TurnMetrics } from '../metrics';
@@ -210,7 +210,8 @@ export class RealtimeMode {
     const parsed = parseUtterance(text);
     const onlyControl = parsed.items.length > 0 && parsed.items.every((i) => i.kind === 'stop' || i.kind === 'correction') && contentWords(text.replace(/\b(ginny|jenny|genie|stop|wait|please|enough|actually|sorry|never|mind|cancel|that)\b/gi, '')).length === 0;
     const addressed = parsed.addressed || this.engaged();
-    if (onlyControl) {
+    const identity = addressed ? this.settleIdentity(text) : null;
+    if (onlyControl && !identity) {
       this.ctx.robot.flashExpression('neutral', 1);
       this.publish(m);
       return;
@@ -222,7 +223,7 @@ export class RealtimeMode {
       this.publish(m);
       return;
     }
-    const clearlyForHer = this.forHer || parsed.addressed;
+    const clearlyForHer = this.forHer || parsed.addressed || !!identity;
     if (clearlyForHer) this.ctx.lastInteraction = performance.now();
     if (!this.ctx.llmAvailable) {
       this.offlineReply(text, u);
@@ -259,6 +260,27 @@ export class RealtimeMode {
     this.lastRespondedMetrics = m;
     this.ctx.typed = false;
     await this.consume(run, m, text, held);
+  }
+
+  /** Did they just answer "is that you, Lin?"? Only a yes opens Lin's memories. */
+  private settleIdentity(text: string): 'yes' | 'no' | null {
+    const ctx = this.ctx, c = ctx.candidate;
+    if (!c) return null;
+    const named = /\b(i'm|i am|name)\b/i.test(text);
+    const answer = c.asked || named ? identityAnswer(text, c.name) : null;
+    if (!answer) { c.asked = true; return null; } // she asks in her reply to this
+    ctx.candidate = null;
+    this.dropSpeculative('now knows who is speaking');
+    this.prefetch = null;
+    if (answer === 'no') { bus.emit('identity.rejected', { personId: c.personId }); return answer; }
+    const guest = ctx.personId;
+    ctx.personId = c.personId;
+    ctx.personName = c.name;
+    ctx.identityVia = 'face recognition';
+    bus.emit('speaker.changed', { personId: c.personId, name: c.name, via: 'face, confirmed by them' });
+    // keep what they said before confirming (after pending writes have landed)
+    setTimeout(() => void api.merge(guest, c.personId).catch(() => undefined), 6000);
+    return answer;
   }
 
   private applyIntents(utt: number, u: UtteranceState, events: IntentEvent[], partial: string, at: number) {
@@ -566,6 +588,7 @@ export class RealtimeMode {
           ctx.personId = ex.personId;
           ctx.personName = ex.renamed ?? ctx.personName;
           ctx.identityVia = 'name they told you';
+          ctx.candidate = null;
           bus.emit('speaker.changed', { personId: ex.personId, name: ctx.personName, via: 'voice (said their name)' });
         } else if (ex.renamed && pid === ctx.personId) {
           ctx.personName = ex.renamed;

@@ -8,6 +8,8 @@ pure shared logic (`src/shared/`). Design: `docs/ARCHITECTURE.md`. State of work
 - `npm run e2e`, `npm run voice` (need a running server and spend OpenRouter credit)
 
 ## Rules
+- `voice`, `people` and `e2e` together cost about US$1 in credit: check the key's limit first.
+- Never open someone's memories on a face match alone (see Identity in the architecture notes).
 - `e2e` and `bench` **delete all memories** on the target server. Never point them at the user's
   server on port 8787. Use a separate `GINNY_DATA_DIR` and `PORT`, and set `GINNY_URL`.
 - `PERSONA` in `dialogue/context.ts` and the tool definitions must stay constant between turns, or
