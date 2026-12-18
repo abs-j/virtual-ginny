@@ -379,12 +379,15 @@ lang.onchange = () => localStorage.setItem('ginny.lang', lang.value);
 
 // ------------------------------------------------------------------ model and ChatGPT plan
 type Health = Awaited<ReturnType<typeof api.health>>;
-let planConnected: boolean | null = null;
+let planConnected = false;
 function showHealth(h: Health) {
   ctx.llmAvailable = h.llm;
   const { connected, email, problem } = h.chatgpt;
-  const justConnected = planConnected === false && connected;
-  if (justConnected || !h.allowedModels.some((m) => m.id === settings.model)) { settings.model = h.models.chat; if (justConnected) saveSettings(); }
+  // this browser switches to the plan once; after that the person's own choice of model stands
+  const newPlan = connected && !localStorage.getItem('ginny.onPlan');
+  if (newPlan) localStorage.setItem('ginny.onPlan', '1');
+  else if (!connected) localStorage.removeItem('ginny.onPlan');
+  if (newPlan || !h.allowedModels.some((m) => m.id === settings.model)) { settings.model = h.models.chat; if (newPlan) saveSettings(); }
   planConnected = connected;
   const sel = $<HTMLSelectElement>('set-model');
   sel.replaceChildren(...h.allowedModels.map((m) => new Option(m.label, m.id, false, m.id === settings.model)));
@@ -396,7 +399,7 @@ function showHealth(h: Health) {
   note.hidden = !using && !problem;
   note.classList.toggle('bad', !!problem);
   note.querySelector('span')!.textContent = problem ?? 'Using ChatGPT plan';
-  if (justConnected && !localStorage.getItem('ginny.planWelcome')) { localStorage.setItem('ginny.planWelcome', '1'); $<HTMLDialogElement>('plan-welcome').showModal(); }
+  if (newPlan && !params.has('simtts') && !localStorage.getItem('ginny.planWelcome')) { localStorage.setItem('ginny.planWelcome', '1'); $<HTMLDialogElement>('plan-welcome').showModal(); }
 }
 const refreshHealth = () => api.health().then(showHealth).catch(() => undefined);
 let planPoll = 0;

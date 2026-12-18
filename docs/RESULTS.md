@@ -33,6 +33,25 @@ recognition lag); models and voice are real. Small samples: treat as indicative.
 The old version's browser voice has no comparable figure here: it was not measured with real audio.
 Everything below is from the first version and has not been re-run.
 
+## On a ChatGPT Plus plan (2026-12-18)
+
+No OpenRouter key: built-in browser voice, memory search by word matching.
+
+| Check | Result |
+|---|---|
+| `e2e` | 17/17 |
+| `voice` | 16/16, mouth check skipped (needs the neural voice) |
+| `people` | all pass, the same scores as with OpenRouter |
+| Background talk during a story / real reactions (gpt-6.2-sol, one run) | 6/6 ignored / 6/6 answered |
+| First word, one request at a time | 1.2 to 1.4 s |
+| End of speech until sound, median of 5, `voice` suite (several sessions at once) | 1.9 to 3.5 s over four runs |
+
+First word in conversation, four questions per model, all models at once: gpt-6.2-sol 1.1 to 1.6 s,
+gpt-6.1-terra 1.0 to 1.8 s, gpt-6.3-astra 1.9 to 2.7 s, gpt-6-luna 0.9 to 6.1 s. Live chat uses sol,
+background thinking the top model, learning facts and web search luna. With about nine sessions at
+once replies took 10 s or more, so run the suites one at a time on a plan. All testing together used
+roughly 20% of one five-hour Plus allowance.
+
 ## People: memory and faces (2026-12-18)
 
 All people are invented by AI; nobody real was used.

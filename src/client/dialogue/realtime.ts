@@ -378,7 +378,7 @@ export class RealtimeMode {
     const unsupported = this.ctx.scheduler.pendingConditionals.filter((c) => c.condition.type === 'unsupported');
     if (unsupported.length) notes.push(`The person asked you to ${unsupported.map((c) => `${c.action} ${describeCondition(c.condition)}`).join('; ')}. Tell them briefly you cannot sense that.`);
     const mid = this.ctx.speaker.speaking ? this.ctx.speaker.heard : '';
-    if (mid) notes.push(`You were in the middle of talking and have only said: "${mid.slice(-300)}". If the new words are not for you, [[silent]] lets you carry on.`);
+    if (mid) notes.push(`You were in the middle of talking and have only said: "${mid.slice(-300)}". New words arriving now are often a television or someone else's conversation. Answer only if they are plainly a reaction to what you were saying, a question to you or a request. A statement that merely could be made to fit your topic (same pronoun, similar word) but sounds like it belongs somewhere else is not for you: reply with exactly [[silent]], and you will carry on where you were.`);
     if (this.nameOnly && !this.ctx.typed) notes.push('A television or other people may be audible. Words before your name are probably not for you: respond only to what is said to you.');
     if (!this.forHer && tools !== 'none' && !parseUtterance(text).addressed) notes.push('The latest words did not include your name. They may be for someone else, or come from a call or a television. Answer only if they clearly continue your conversation or are obviously directed at you; otherwise, or if they are a garbled fragment, reply with exactly [[silent]].');
     const messages = buildMessages({ userText: text, memory, ctx: this.ctx, startedNow, notes });
@@ -473,7 +473,7 @@ export class RealtimeMode {
           const heard = this.ctx.speaker.speaking ? this.ctx.speaker.heard : '';
           this.remember(userText, heard ? `${heard} ... (interrupted)` : '', silent);
         } else if (!run.error) this.remember(userText, spoken.trim(), silent);
-        else if (!spoken.trim() && !held) this.ctx.speaker.say(/usage limit/.test(run.error) ? 'I have reached the limit of your ChatGPT plan for now. You can check it in ChatGPT settings.' : 'Sorry, I lost my train of thought for a second. Could you say that again?');
+        else if (!spoken.trim() && !held && userText !== null) this.ctx.speaker.say(/usage limit/.test(run.error) ? 'I have reached the limit of your ChatGPT plan for now. You can check it in ChatGPT settings.' : 'Sorry, I lost my train of thought for a second. Could you say that again?');
         this.publish(m);
         resolve();
       };
@@ -555,7 +555,8 @@ export class RealtimeMode {
     this.responding = run;
     this.lastRespondedMetrics = m;
     await this.consume(run, m, null);
-    return true;
+    // an error or [[silent]] must not swallow a reminder: the caller then says it plainly
+    return !!run.deltas.join('').replace(/\[\[[^\]]*\]\]/g, '').trim();
   }
 
   private onTag(tag: string, silence: () => void) {

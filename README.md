@@ -99,7 +99,7 @@ memory recall.
 ## Tests and measurements
 
 ```bash
-npm test          # 144 unit tests: intent engine, memory, turn-taking, tools, hedging
+npm test          # 146 unit tests: intent engine, memory, turn-taking, tools, hedging
 ```
 
 ```bash

@@ -172,8 +172,13 @@ async function accessToken(force = false): Promise<string> {
 }
 
 async function refresh() {
+  // another GINNY on this computer may have renewed the shared sign-in already
+  const before = load().tokens!;
+  saved = null;
   const s = load();
-  const t = s.tokens!;
+  const t = s.tokens;
+  if (!t) throw new LlmError('Signed out of ChatGPT', 401);
+  if (t.accessToken !== before.accessToken && t.expiresAt - Date.now() > 120_000) return;
   try {
     if (!t.refreshToken) throw new LlmError('no refresh token', 401, 'invalid_grant');
     const j = await tokenRequest({ grant_type: 'refresh_token', client_id: s.clientId!, refresh_token: t.refreshToken, resource: RESOURCE });
@@ -210,7 +215,9 @@ export async function refreshModels(): Promise<void> {
 export function planModel(job: 'live' | 'small' | 'deep'): string {
   const wanted = { live: process.env.GINNY_CHATGPT_MODEL, small: process.env.GINNY_CHATGPT_SMALL_MODEL, deep: process.env.GINNY_CHATGPT_DEEP_MODEL }[job];
   const small = models.find((m) => /luna|mini/.test(m.id));
-  const pick = models.find((m) => m.id === wanted) ?? (job === 'small' ? small : undefined) ?? models[0];
+  // measured in conversation: sol starts speaking about a second sooner than the top model
+  const quick = models.find((m) => /sol/.test(m.id));
+  const pick = models.find((m) => m.id === wanted) ?? { live: quick, small, deep: undefined }[job] ?? models[0];
   return PREFIX + (pick?.id ?? wanted ?? 'gpt-6.2-sol');
 }
 
@@ -296,6 +303,8 @@ export async function* planStream(messages: ChatMessage[], opts: PlanOptions): A
   // hidden reasoning delays the first word: use the least the model offers
   const effort = opts.effort ?? ['none', 'minimal', 'low'].find((e) => efforts.includes(e)) ?? 'low';
   const { instructions, input } = toInput(messages);
+  // JSON mode is refused unless the input itself (not the instructions) mentions JSON
+  if (opts.json) input.push({ role: 'developer', content: 'Answer with one JSON object.' });
   let said = '';
   for (let round = 0; ; round++) {
     const body: Record<string, unknown> = { model: id, instructions, input, reasoning: { effort }, include: ['reasoning.encrypted_content'] };

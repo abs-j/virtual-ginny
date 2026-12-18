@@ -21,6 +21,7 @@ const median = (xs: number[]) => [...xs].sort((a, b) => a - b)[Math.floor(xs.len
 async function session<T>(fn: (page: import('playwright').Page) => Promise<T>): Promise<T> {
   const browser = await chromium.launch({ args: ['--autoplay-policy=no-user-gesture-required', '--use-fake-ui-for-media-stream', '--use-fake-device-for-media-stream'] });
   const page = await browser.newPage();
+  await page.addInitScript(() => localStorage.setItem('ginny.planWelcome', '1')); // the one-time notice would cover the buttons
   page.on('pageerror', (e) => { console.log('PAGE ERROR', e.message); process.exitCode = 1; });
   try {
     await page.goto(BASE);
@@ -75,7 +76,8 @@ async function main() {
         await page.waitForTimeout(300);
       }
       check('voice starts after every question', audio.length === QUESTIONS.length, `${voice}: end of speech to sound, median ${Math.round(median(audio))} ms [${audio.map((x) => Math.round(x)).join(', ')}]; first token median ${Math.round(median(text))} ms`);
-      check('mouth follows the real audio', mouth > 0.05, `lowest peak level ${mouth.toFixed(2)}`);
+      if (!(await (await fetch(`${BASE}/api/health`)).json()).speech) console.log('SKIP  mouth follows the real audio (needs the neural voice, so an OpenRouter key)');
+      else check('mouth follows the real audio', mouth > 0.05, `lowest peak level ${mouth.toFixed(2)}`);
     }),
     session(async (page) => {
       // Chromium's fake microphone beeps all the time, like a television that never stops

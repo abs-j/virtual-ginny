@@ -106,7 +106,7 @@ export async function extractAndApply(swm: SocialWorldModel, personId: string, t
   const rules = ruleExtract(text);
   let llm: Extraction | null = null;
   if (useLlm) {
-    try { llm = await llmExtract(text, swm.factsOf(personId).slice(-60), previous); } catch { llm = null; }
+    try { llm = await llmExtract(text, swm.factsOf(personId).slice(-60), previous); } catch (e) { console.warn(`learning from what was said failed: ${(e as Error).message.slice(0, 200)}`); }
   }
   const merged: Extraction = {
     selfName: llm?.selfName ?? rules.selfName ?? null,

@@ -71,6 +71,15 @@ describe('keeping the session', () => {
     expect(mock.state.tokenCalls).toHaveLength(1);
     expect(onDisk().tokens.refreshToken).toBe(mock.state.refresh);
   });
+  it('picks up a renewal made by another running copy', async () => {
+    await signIn();
+    const old = onDisk(); old.tokens.expiresAt = 0; old.tokens.accessToken = 'old';
+    const fresh = onDisk();
+    fs.writeFileSync(plan.endpoints.file, JSON.stringify(old)); plan.reset(); plan.connected(); // this copy holds the old one
+    fs.writeFileSync(plan.endpoints.file, JSON.stringify(fresh)); mock.state.tokenCalls = [];
+    expect(await ask()).toMatch(/Hello/);
+    expect(mock.state.tokenCalls).toHaveLength(0);
+  });
   it('asks to sign in again when the session is dead, but not after a hiccup', async () => {
     await signIn(); expire(); mock.state.refreshError = 'temporarily_unavailable';
     await expect(ask()).rejects.toThrow();
@@ -86,6 +95,9 @@ describe('talking through the plan', () => {
   it('streams a reply in the accepted request format', async () => {
     expect(await ask()).toBe('[[happy]] Hello from your plan.');
     expect(mock.state.bodies[0]).toMatchObject({ model: 'gpt-big', instructions: 'persona', reasoning: { effort: 'low' }, input: [{ role: 'developer', content: 'state' }, { role: 'user', content: 'hi' }] });
+  });
+  it('asks for JSON in a way the API accepts', async () => {
+    expect(await plan.planText([{ role: 'system', content: 'Extract facts as JSON.' }, { role: 'user', content: 'I keep bees' }], { model: 'chatgpt/gpt-luna', json: true })).toMatch(/Hello/);
   });
   it('sends camera pictures', () => {
     expect(plan.toInput([{ role: 'user', content: [{ type: 'image_url', image_url: { url: 'data:x' } }, { type: 'text', text: 'look' }] }]).input).toEqual([{ role: 'user', content: [{ type: 'input_image', image_url: 'data:x' }, { type: 'input_text', text: 'look' }] }]);

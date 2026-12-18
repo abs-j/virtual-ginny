@@ -56,6 +56,7 @@ export async function mockOpenAI() {
     if (u.pathname === '/v1/responses') {
       const body = JSON.parse(raw); state.bodies.push(body);
       // the rules in "Preview limitations"
+      if (body.text?.format?.type === 'json_object' && !/json/i.test(JSON.stringify(body.input))) return json(400, { error: { message: "input must contain the word 'json'" } });
       const banned = ['max_output_tokens', 'temperature', 'metadata', 'user', 'previous_response_id'].filter((k) => k in body);
       if (banned.length || body.store !== false || body.stream !== true || body.input.some((i: any) => i.role === 'system') || (body.tools ?? []).some((t: any) => t.type === 'function')) return json(400, { error: { code: 'subscription_sharing_unsupported_capability', message: banned.join() || 'bad request' } });
       res.writeHead(200, { 'Content-Type': 'text/event-stream' });
