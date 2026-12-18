@@ -50,7 +50,7 @@ First word in conversation, four questions per model, all models at once: gpt-6.
 gpt-6.1-terra 1.0 to 1.8 s, gpt-6.3-astra 1.9 to 2.7 s, gpt-6-luna 0.9 to 6.1 s. Live chat uses sol,
 background thinking the top model, learning facts and web search luna. With about nine sessions at
 once replies took 10 s or more, so run the suites one at a time on a plan. All testing together used
-roughly 20% of one five-hour Plus allowance.
+roughly 25% of one five-hour Plus allowance.
 
 ## People: memory and faces (2026-12-18)
 
