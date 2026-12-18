@@ -210,7 +210,10 @@ app.get('/api/memory/person/:id/export', (req, res) => res.json(swm.exportPerson
 
 const trialsFile = path.join(dataDir, 'trials.jsonl');
 app.post('/api/trials', (req, res) => {
-  fs.appendFileSync(trialsFile, JSON.stringify({ ...req.body, savedAt: new Date().toISOString() }) + '\n');
+  // Timings only for live conversation: the words may be someone else's, and would outlive "forget person".
+  const row = { ...req.body };
+  if ((row.scenario ?? 'live') === 'live') row.text = '';
+  fs.appendFileSync(trialsFile, JSON.stringify({ ...row, savedAt: new Date().toISOString() }) + '\n');
   res.json({ ok: true });
 });
 app.get('/api/trials', (_req, res) => {

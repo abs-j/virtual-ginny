@@ -95,6 +95,7 @@ export class SocialWorldModel {
     this.db.exec(`
       PRAGMA journal_mode = WAL;
       PRAGMA foreign_keys = ON;
+      PRAGMA secure_delete = ON;
       CREATE TABLE IF NOT EXISTS persons (
         id TEXT PRIMARY KEY, name TEXT, consent_biometric INTEGER NOT NULL DEFAULT 0,
         consent_at TEXT, created_at TEXT NOT NULL, last_seen TEXT, face_descriptors TEXT,
@@ -381,12 +382,17 @@ export class SocialWorldModel {
 
   // ---------------------------------------------------------------- deletion & export
 
+  /** Overwrite deleted text in the main file and empty the write-ahead log, which still holds it. */
+  private purge() { this.db.exec('PRAGMA wal_checkpoint(TRUNCATE)'); }
+
   deletePerson(personId: string) {
     this.db.prepare('DELETE FROM persons WHERE id = ?').run(personId);
+    this.purge();
   }
 
   deleteFact(factId: string) {
     this.db.prepare('DELETE FROM facts WHERE id = ?').run(factId);
+    this.purge();
   }
 
   deleteRelationship(relId: string) {
@@ -395,10 +401,12 @@ export class SocialWorldModel {
 
   clearMessages(personId: string) {
     this.db.prepare('DELETE FROM messages WHERE person_id = ?').run(personId);
+    this.purge();
   }
 
   deleteAll() {
     this.db.exec('DELETE FROM relationships; DELETE FROM facts; DELETE FROM messages; DELETE FROM persons;');
+    this.purge();
   }
 
   exportPerson(personId: string) {

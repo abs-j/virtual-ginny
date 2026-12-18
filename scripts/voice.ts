@@ -78,6 +78,19 @@ async function main() {
       check('mouth follows the real audio', mouth > 0.05, `lowest peak level ${mouth.toFixed(2)}`);
     }),
     session(async (page) => {
+      // Chromium's fake microphone beeps all the time, like a television that never stops
+      const heard = async () => { await page.evaluate(() => { (window as any).peak = 0; }); await page.waitForTimeout(1500); return page.evaluate(() => (window as any).peak as number); };
+      await page.evaluate(() => { const g = (window as any).ginny; g.bus.on('audio.level', (p: any) => { (window as any).peak = Math.max((window as any).peak ?? 0, p.level); }); });
+      await page.click('#btn-mic');
+      await page.waitForFunction(() => (window as any).ginny.ctx.mic?.ctx, null, { timeout: 15000 });
+      await page.waitForTimeout(800);
+      const idle = await heard();
+      await page.keyboard.down('Space'); const held = await heard(); await page.keyboard.up('Space');
+      await page.waitForTimeout(800);
+      const after = await heard();
+      check('hears nothing unless the talk button is held', idle < 0.001 && held > 0.01 && after < 0.001, `level idle ${idle.toFixed(4)}, held ${held.toFixed(4)}, after ${after.toFixed(4)}`);
+    }),
+    session(async (page) => {
       const early = await turn(page, 'Turn on the nuclear one.', 6000);
       check('needs her name before a conversation has started', !early.ev.some((e: any) => e.type === 'llm.done'), '');
       await turn(page, 'GINNY, tell me a story about a lighthouse keeper.', 15000, 'tts.start');

@@ -99,6 +99,8 @@ export class WebSpeechASR extends BaseAsr {
   private rec: SR | null = null;
   private running = false;
   private finalizedUpTo = 0;
+  /** hold to talk: null = not in use; results count only between press() and the end of release() */
+  private hold: { open: boolean; done: string; interim: string; releasedAt: number; lastResultAt: number; timer: number } | null = null;
 
   static supported(): boolean {
     return typeof window !== 'undefined' && ('webkitSpeechRecognition' in window || 'SpeechRecognition' in window);
@@ -118,6 +120,17 @@ export class WebSpeechASR extends BaseAsr {
     this.finalizedUpTo = 0;
     rec.onresult = (e: any) => {
       let interim = '';
+      if (this.hold) {
+        const h = this.hold;
+        if (!h.open) { this.finalizedUpTo = e.results.length; return; }
+        for (let i = this.finalizedUpTo; i < e.results.length; i++) {
+          if (e.results[i].isFinal) { h.done += ` ${e.results[i][0].transcript}`; this.finalizedUpTo = i + 1; } else interim += e.results[i][0].transcript;
+        }
+        h.interim = interim;
+        h.lastResultAt = performance.now();
+        this.partial(fixName(this.heldText(), false));
+        return;
+      }
       for (let i = this.finalizedUpTo; i < e.results.length; i++) {
         const r = e.results[i];
         if (r.isFinal) {
@@ -144,8 +157,39 @@ export class WebSpeechASR extends BaseAsr {
     this.rec = rec;
   }
 
+  private heldText() { return `${this.hold?.done ?? ''} ${this.hold?.interim ?? ''}`.replace(/\s+/g, ' ').trim(); }
+
+  holdMode(on: boolean) {
+    clearInterval(this.hold?.timer);
+    this.hold = on ? { open: false, done: '', interim: '', releasedAt: 0, lastResultAt: 0, timer: 0 } : null;
+  }
+
+  press() {
+    this.holdMode(true);
+    this.hold!.open = true;
+  }
+
+  /** The button was let go: give the recogniser a moment to catch up, then close the turn. */
+  release() {
+    const h = this.hold;
+    if (!h?.open || h.releasedAt) return;
+    h.releasedAt = performance.now();
+    h.timer = window.setInterval(() => {
+      const now = performance.now();
+      const text = this.heldText();
+      const settled = !!text && now - h.releasedAt > 400 && now - h.lastResultAt > 350;
+      if (!settled && now - h.releasedAt < 1300) return;
+      clearInterval(h.timer);
+      h.open = false;
+      if (text) this.final(fixName(text, true));
+      // start afresh, so that these words cannot appear in the next turn
+      if (this.rec) { this.rec.onresult = null; this.rec.abort(); }
+    }, 50);
+  }
+
   stop() {
     this.running = false;
+    clearInterval(this.hold?.timer);
     this.rec?.stop();
     this.rec = null;
   }

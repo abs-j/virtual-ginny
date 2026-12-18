@@ -27,6 +27,7 @@ around continuous, incremental processing instead of ARIS's
 | **Tools** | Live web lookup, spoken reminders, "remember this", and search over everything you ever told her. |
 | **Sees** | Off by default. With **Let GINNY see** on, one camera photo goes with each thing you say. |
 | **Invents movements** | "Do a chicken dance": the model choreographs joint keyframes, which are validated and clamped. |
+| **Listening modes** | *Hold to talk* (default: button or spacebar, best with a television on), *When I say "Ginny"*, or *Everything* for a quiet room. In hold mode the microphone is muted unless you are holding the button. |
 | **Turn-taking** | Waits when you stop mid-thought ("I went to the..."), nods while you tell a longer story, and remembers only the part of a reply you heard before interrupting. |
 | **Conditionals** | "If I say banana, spin", "wave when someone arrives", "dance until I say stop", "bow in 5 seconds", "if I smile, wave", "if I clap, jump". She says so when she cannot perceive a condition ("if it rains"). |
 | **Social memory** | People, relationships, facts and conversation history persist across sessions (SQLite), with semantic retrieval. The graph is updated by a background extractor after each turn. |
@@ -95,7 +96,7 @@ memory recall.
 ## Tests and measurements
 
 ```bash
-npm test          # 113 unit tests: intent engine, memory, turn-taking, tools, hedging
+npm test          # 114 unit tests: intent engine, memory, turn-taking, tools, hedging
 ```
 
 ```bash

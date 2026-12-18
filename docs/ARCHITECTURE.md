@@ -174,7 +174,13 @@ directly, so stages overlap in time.
   speculative reply is synthesised before the turn ends. Tags become marks that fire with the audio.
 - **Turn end** (`shared/turn.ts`): if the transcript stops mid-thought, wait up to 1.1 s longer.
 
-- **Overheard speech:** while GINNY talks, other words only pause her (`claimsFloor` lists the ones
+- **Listening modes** (`Settings.listen`): words alone cannot show whether a sentence came from the
+  user or a television. *Hold to talk* disables the audio track unless the button is held, so the
+  recogniser gets silence too, and letting go ends the turn. *Name* ignores every sentence without
+  her name, even mid-conversation. *Everything* uses the rules below. Typed input is unaffected.
+- **Deletion:** `secure_delete` plus a WAL checkpoint, so forgotten people leave no text on disk.
+  The latency log (`trials.jsonl`) stores timings but no words for live conversation.
+- **Overheard speech (*Everything* mode):** while GINNY talks, other words only pause her (`claimsFloor` lists the ones
   that stop her at once). The model then answers or replies `[[silent]]`, in which case she
   resumes. Overheard words are not stored, but during a conversation they do reach the model.
 

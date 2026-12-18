@@ -13,6 +13,10 @@ prompt caching, hedging, narrow-window layout fix.
 (`fixName` in `shared/turn.ts`); overheard talk was answered, cut her off and was stored (she now
 pauses, and resumes if it was not for her); the recogniser now uses the chosen microphone.
 
+**Television in the room:** the user's TV was taken for the user, so *Hold to talk* is now the default
+(`Settings.listen`). Not possible yet: telling the user's voice from others hands-free; that would
+need speaker verification (with consent, as for faces).
+
 **Not verified:** a person speaking in a real room (echo of the neural voice without headphones
 especially), real faces for recognition and greetings, and the `bench` comparison with the new models.
 

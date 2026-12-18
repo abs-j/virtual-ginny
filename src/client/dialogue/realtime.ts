@@ -95,7 +95,13 @@ export class RealtimeMode {
 
   private lastRespondedMetrics: TurnMetrics | null = null;
 
-  private engaged = () => performance.now() - this.ctx.lastInteraction < 45000 || this.ctx.faces.some((f) => f.speaking) || !this.ctx.settings.requireAddress;
+  /** Certainly meant for GINNY: typed, or said while holding the talk button. */
+  private get forHer() { return this.ctx.typed || (!!this.ctx.mic && this.ctx.settings.listen === 'hold'); }
+  /** Hands-free in a noisy room: only sentences containing her name count. */
+  private get nameOnly() { return !!this.ctx.mic && this.ctx.settings.listen === 'name'; }
+  private claims(text: string) { return this.forHer || (this.nameOnly ? parseUtterance(text).addressed : claimsFloor(text)); }
+
+  private engaged = () => this.forHer || (!this.nameOnly && (performance.now() - this.ctx.lastInteraction < 45000 || this.ctx.faces.some((f) => f.speaking) || !this.ctx.settings.requireAddress));
 
   private metricsFor(utt: number, at: number): UtteranceState {
     let u = this.utterances.get(utt);
@@ -104,7 +110,7 @@ export class RealtimeMode {
       this.openMetrics = null;
       m.firstPartial ??= at;
       if (m.speechStart === undefined) m.speechStart = at - 300;
-      u = { tracker: new IncrementalIntentTracker({ commitHoldMs: this.ctx.settings.commitHoldMs, requireAddress: this.ctx.settings.requireAddress }, this.engaged), metrics: m, startedActions: [] };
+      u = { tracker: new IncrementalIntentTracker({ commitHoldMs: this.ctx.settings.commitHoldMs, requireAddress: this.ctx.settings.requireAddress || this.nameOnly }, this.engaged), metrics: m, startedActions: [] };
       this.utterances.set(utt, u);
       if (this.utterances.size > 20) this.utterances.delete(this.utterances.keys().next().value!);
     }
@@ -119,7 +125,8 @@ export class RealtimeMode {
     this.openMetrics = { turnId: ++turnSeq, mode: 'realtime', text: '', speechStart: at - onset, scenario: this.ctx.settings.scenario };
     this.ctx.robot.setState('listening');
     // soft barge-in: pause our speech until we know it is real speech, not noise or echo
-    if (this.ctx.speaker.speaking && !this.ctx.speaker.paused) {
+    // (with a television on, sound alone means nothing: wait for her name)
+    if (this.ctx.speaker.speaking && !this.ctx.speaker.paused && !this.nameOnly) {
       this.ctx.speaker.pause();
       this.bargePending = true;
       clearTimeout(this.bargeTimer);
@@ -138,7 +145,8 @@ export class RealtimeMode {
     for (const u of this.utterances.values()) if (u.metrics.speechEnd === undefined && u.metrics.finalTranscript === undefined) u.metrics.speechEnd = lastVoice;
     if (this.openMetrics) this.openMetrics = null; // noise burst without words
     // close the turn once the recognizer has caught up with the audio (see tick)
-    if (this.ctx.settings.earlyEndpoint) this.endpointPendingSince = at;
+    // while the talk button decides, letting go ends the turn, not a pause
+    if (this.ctx.settings.earlyEndpoint && !(this.ctx.mic && this.ctx.settings.listen === 'hold' && this.ctx.asr.name === 'webspeech')) this.endpointPendingSince = at;
   }
 
   private lastVoiceEnd = 0;
@@ -157,18 +165,20 @@ export class RealtimeMode {
       // "uh-huh", "yeah": the listener is engaged, not taking the turn
       return;
     }
-    if (this.bargePending || (this.ctx.speaker.speaking && this.ctx.speaker.paused)) {
+    if (this.nameOnly) {
+      if (this.ctx.speaker.speaking && this.claims(text)) { this.interrupt('user said her name'); u.metrics.interrupted = true; }
+    } else if (this.bargePending || (this.ctx.speaker.speaking && this.ctx.speaker.paused)) {
       // real words while GINNY was talking: the user is interrupting
       this.bargePending = false;
       clearTimeout(this.bargeTimer);
       // Clearly for her: stop. Otherwise stay paused until we know (see onFinal), so that
       // a television or someone else's conversation does not cut her off for good.
-      if (this.ctx.typed || claimsFloor(text)) {
+      if (this.claims(text)) {
         this.interrupt('user started speaking');
         u.metrics.interrupted = true;
       }
     } else if (this.ctx.speaker.speaking && this.ctx.echo.disabled) {
-      if (this.ctx.typed || claimsFloor(text)) this.interrupt('user started speaking');
+      if (this.claims(text)) this.interrupt('user started speaking');
       else this.ctx.speaker.pause();
     }
     const events = u.tracker.update(text, at);
@@ -212,7 +222,7 @@ export class RealtimeMode {
       this.publish(m);
       return;
     }
-    const clearlyForHer = this.ctx.typed || parsed.addressed;
+    const clearlyForHer = this.forHer || parsed.addressed;
     if (clearlyForHer) this.ctx.lastInteraction = performance.now();
     if (!this.ctx.llmAvailable) {
       this.offlineReply(text, u);
@@ -223,7 +233,7 @@ export class RealtimeMode {
     // stop whatever we were saying for an older turn
     // (or keep it on hold when the new words may not have been meant for her)
     let held: { run: LlmRun | null } | null = null;
-    if (this.ctx.speaker.speaking && !clearlyForHer && !claimsFloor(text)) {
+    if (this.ctx.speaker.speaking && !clearlyForHer && !this.claims(text)) {
       this.ctx.speaker.pause();
       held = { run: this.responding };
     } else if (this.responding || this.ctx.speaker.speaking) this.interrupt('new user turn');
@@ -347,7 +357,8 @@ export class RealtimeMode {
     if (unsupported.length) notes.push(`The person asked you to ${unsupported.map((c) => `${c.action} ${describeCondition(c.condition)}`).join('; ')}. Tell them briefly you cannot sense that.`);
     const mid = this.ctx.speaker.speaking ? this.ctx.speaker.heard : '';
     if (mid) notes.push(`You were in the middle of talking and have only said: "${mid.slice(-300)}". If the new words are not for you, [[silent]] lets you carry on.`);
-    if (!this.ctx.typed && tools !== 'none' && !parseUtterance(text).addressed) notes.push('The latest words did not include your name. They may be for someone else, or come from a call or a television. Answer only if they clearly continue your conversation or are obviously directed at you; otherwise, or if they are a garbled fragment, reply with exactly [[silent]].');
+    if (this.nameOnly && !this.ctx.typed) notes.push('A television or other people may be audible. Words before your name are probably not for you: respond only to what is said to you.');
+    if (!this.forHer && tools !== 'none' && !parseUtterance(text).addressed) notes.push('The latest words did not include your name. They may be for someone else, or come from a call or a television. Answer only if they clearly continue your conversation or are obviously directed at you; otherwise, or if they are a garbled fragment, reply with exactly [[silent]].');
     const messages = buildMessages({ userText: text, memory, ctx: this.ctx, startedNow, notes });
     bus.emit('llm.request', { turnId: run.turnId, speculative, text });
     (async () => {

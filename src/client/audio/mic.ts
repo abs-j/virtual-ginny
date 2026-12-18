@@ -70,6 +70,12 @@ export class Mic {
     if (this.ctx.state === 'suspended') await this.ctx.resume();
   }
 
+  /** Muted means silence for the recogniser as well: nothing heard in the room leaves the page. */
+  mute(on: boolean) {
+    this.stream?.getAudioTracks().forEach((t) => { t.enabled = !on; });
+    if (on) this.silentMs = this.opts.hangoverMs; // end the utterance now, not after the usual pause
+  }
+
   stop() {
     this.stream?.getTracks().forEach((t) => t.stop());
     this.ctx?.close();

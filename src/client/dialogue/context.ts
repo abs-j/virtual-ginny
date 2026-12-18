@@ -14,6 +14,8 @@ export interface Settings {
   speculative: boolean;
   earlyEndpoint: boolean;
   requireAddress: boolean;
+  /** live microphone: only while a button is held, only sentences with her name, or everything */
+  listen: 'hold' | 'name' | 'always';
   headphones: boolean;
   maxTokens: number;
   commitHoldMs: number;

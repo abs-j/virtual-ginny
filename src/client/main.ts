@@ -17,12 +17,13 @@ const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getEleme
 const params = new URLSearchParams(location.search);
 
 // ------------------------------------------------------------------ settings
-const defaults: Settings = { model: 'anthropic/claude-sonnet-5.5', speculative: true, earlyEndpoint: true, requireAddress: true, headphones: false, maxTokens: 700, commitHoldMs: 250, memoryPrefetch: true, serverAsr: false, scenario: 'live', voice: 'jessica', proactive: true };
+const defaults: Settings = { model: 'anthropic/claude-sonnet-5.5', speculative: true, earlyEndpoint: true, requireAddress: true, listen: 'hold', headphones: false, maxTokens: 700, commitHoldMs: 250, memoryPrefetch: true, serverAsr: false, scenario: 'live', voice: 'jessica', proactive: true };
 const SETTINGS_VERSION = 2;
 const saved = JSON.parse(localStorage.getItem('ginny.settings') ?? '{}');
 // settings saved by the first version would pin the old model and reply length
 if (saved.version !== SETTINGS_VERSION) { delete saved.model; delete saved.maxTokens; }
 const settings: Settings = { ...defaults, ...saved };
+if (params.get('asr') === 'sim') settings.listen = 'always'; // benchmark: continuous audio
 for (const k of ['speculative', 'earlyEndpoint', 'memoryPrefetch'] as const) if (params.has(k)) settings[k] = params.get(k) !== '0';
 const saveSettings = () => localStorage.setItem('ginny.settings', JSON.stringify({ ...settings, scenario: 'live', version: SETTINGS_VERSION }));
 
@@ -159,12 +160,14 @@ async function startMic() {
     });
     void listMics();
     ctx.mic = mic;
+    mic.mute(settings.listen === 'hold');
     mic.opts.hangoverMs = mode === 'baseline' ? 1000 : 550;
     if (params.get('asr') === 'sim') {
       // benchmark: real microphone audio drives VAD/recording; partials come from the simulator
       bus.emit('log', { level: 'info', msg: 'ASR: simulator (benchmark mode)' });
     } else if (WebSpeechASR.supported() && !settings.serverAsr) {
       web = new WebSpeechASR(echo.isEcho, settings_lang(), () => ctx.mic?.stream?.getAudioTracks()[0] ?? null);
+      web.holdMode(settings.listen === 'hold');
       web.start();
       ctx.asr = web;
     } else {
@@ -208,6 +211,60 @@ function startServerAsrFallback() {
   });
 }
 $('btn-mic').onclick = () => void startMic();
+
+// ------------------------------------------------------------------ hold to talk
+
+const talk = $<HTMLButtonElement>('btn-talk');
+const listenSel = $<HTMLSelectElement>('set-listen');
+let talking = false;
+
+async function talkStart() {
+  if (talking || settings.listen !== 'hold') return;
+  talking = true;
+  if (!ctx.mic) await startMic();
+  if (!ctx.mic) { talking = false; return; }
+  if (!talking) return; // let go while the microphone was starting
+  if (speaker.speaking) realtime.interrupt('talk button pressed');
+  web?.press();
+  ctx.mic.mute(false);
+  talk.classList.add('on');
+  talk.textContent = 'Listening… let go to send';
+}
+
+function talkEnd() {
+  if (!talking) return;
+  talking = false;
+  talk.classList.remove('on');
+  talk.textContent = 'Hold to talk (or hold the spacebar)';
+  web?.release();
+  // people let go a little early: keep the last syllable
+  setTimeout(() => { if (!talking && settings.listen === 'hold') ctx.mic?.mute(true); }, 200);
+}
+
+function applyListen() {
+  talkEnd();
+  const hold = settings.listen === 'hold';
+  talk.hidden = !hold;
+  web?.holdMode(hold);
+  ctx.mic?.mute(hold);
+}
+listenSel.value = settings.listen;
+listenSel.onchange = () => { settings.listen = listenSel.value as Settings['listen']; saveSettings(); applyListen(); };
+talk.onpointerdown = (e) => { e.preventDefault(); talk.setPointerCapture(e.pointerId); void talkStart(); };
+talk.onpointerup = talk.onpointercancel = talkEnd;
+talk.oncontextmenu = (e) => e.preventDefault();
+// the spacebar works anywhere except where it already means something
+const spaceTaken = () => !!document.activeElement?.closest('input:not([type=checkbox]), textarea, select, button:not(#btn-talk), a');
+window.addEventListener('keydown', (e) => {
+  if (e.code !== 'Space' || settings.listen !== 'hold' || spaceTaken()) return;
+  e.preventDefault();
+  if (!e.repeat) void talkStart();
+});
+window.addEventListener('keyup', (e) => { if (e.code === 'Space') talkEnd(); });
+window.addEventListener('blur', talkEnd);
+// a button clicked with the mouse must not keep the spacebar for itself
+document.addEventListener('click', (e) => { if (e.detail > 0) (e.target as Element).closest('button')?.blur(); });
+applyListen();
 
 // ------------------------------------------------------------------ camera & faces
 let faces: FacePerception | null = null;

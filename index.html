@@ -15,6 +15,11 @@
       </div>
       <div class="controls">
         <button id="btn-mic" class="primary">Start microphone</button>
+        <select id="set-listen" aria-label="When GINNY listens" title="With a television or other people nearby, use Hold to talk.">
+          <option value="hold">Hold to talk</option>
+          <option value="name">When I say "Ginny"</option>
+          <option value="always">Everything (quiet room)</option>
+        </select>
         <button id="btn-cam">Start camera</button>
         <button id="btn-vision" aria-pressed="false" disabled title="Sends one camera photo with each thing you say to the AI model, so GINNY can talk about what she sees. Start the camera first.">Let GINNY see</button>
         <button id="btn-settings" aria-expanded="false">Settings</button>
@@ -47,6 +52,7 @@
           <div class="cap user"><span class="who">You</span><span id="cap-user" class="partial">Say "GINNY, start dancing while I tell you about my day"…</span></div>
           <div class="cap ginny"><span class="who">GINNY</span><span id="cap-ginny"></span></div>
         </div>
+        <button id="btn-talk" class="primary talk">Hold to talk (or hold the spacebar)</button>
         <div class="simbar">
           <input id="sim-text" placeholder="Type what you would say, then Speak (streams word by word like live ASR)" />
           <button id="sim-say">Speak</button>

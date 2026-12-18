@@ -114,3 +114,7 @@ dialog label { display: flex; gap: 8px; align-items: center; margin: 10px 0; }
 dialog label.check { align-items: flex-start; }
 dialog menu { display: flex; justify-content: flex-end; gap: 8px; padding: 0; }
 @media (prefers-reduced-motion: reduce) { #mic-level { transition: none; } }
+
+.talk { width: 100%; padding: 14px; font-size: 1.05em; touch-action: none; user-select: none; }
+.talk.on { background: #1f8a5b; border-color: #3ddc97; }
+.talk[hidden] { display: none; }
